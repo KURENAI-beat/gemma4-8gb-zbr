@@ -340,22 +340,26 @@ def main() -> None:
 
     # C4: C3 + Stage 4 `+0 Byte` Drift-Damped Sequential Scale Refit (`beta = 0.40`)
     c4_gguf = work / "C4_oblique_dkl_signed_q2_0_seq_refit.gguf"
-    shutil.copy2(c3_gguf, c4_gguf)
-    refit_cmd = [
-        py, str(SCRIPT_DIR / "refit_gguf_scales.py"),
-        "--verify-c-parity",
-        "--quant-gguf", str(c4_gguf),
-        "--teacher-gguf", str(c2_gguf),
-        "--imatrix", str(imat_file),
-        "--activations", str(acts_npz),
-        "--no-reencode-q2-0",
-        "--mode", "mlp_sequential",
-        "--seq-damping", "0.40",
-        "--report-json", str(args.out_dir / "e2b_c4_refit_details.json"),
-    ]
-    if ggml_lib is not None:
-        refit_cmd.extend(["--ggml-lib", str(ggml_lib)])
-    _run(refit_cmd)
+    c4_report_json = args.out_dir / "e2b_c4_refit_details.json"
+    if not c4_gguf.exists() or not c4_report_json.exists():
+        shutil.copy2(c3_gguf, c4_gguf)
+        refit_cmd = [
+            py, str(SCRIPT_DIR / "refit_gguf_scales.py"),
+            "--verify-c-parity",
+            "--quant-gguf", str(c4_gguf),
+            "--teacher-gguf", str(c2_gguf),
+            "--imatrix", str(imat_file),
+            "--activations", str(acts_npz),
+            "--no-reencode-q2-0",
+            "--mode", "mlp_sequential",
+            "--seq-damping", "0.40",
+            "--report-json", str(c4_report_json),
+        ]
+        if ggml_lib is not None:
+            refit_cmd.extend(["--ggml-lib", str(ggml_lib)])
+        _run(refit_cmd)
+    else:
+        print(f"[CACHE] Reusing completed C4 GGUF & refit report: {c4_gguf.name}", flush=True)
 
     # Evaluate C0..C4 against untouched stock BF16 holdout logits!
     cond_paths = [
@@ -368,7 +372,7 @@ def main() -> None:
     cond_reports: Dict[str, Dict[str, Any]] = {}
     for cid, gpath, pre_g in cond_paths:
         print(f"\n=== Evaluating {cid} ({gpath.name}) ===", flush=True)
-        cond_reports[cid] = evaluate_single_gguf(
+        rep = evaluate_single_gguf(
             gguf_path=gpath,
             run_name=f"e2b_{cid}",
             upstream_hf_repo=args.hf_model,
@@ -377,6 +381,14 @@ def main() -> None:
             base_logits_file=base_logits,
             pre_refit_gguf=pre_g,
             ctx_size=args.ctx_size,
+        )
+        cond_reports[cid] = rep
+        print(
+            f"[DONE {cid}] size={rep.get('gguf_gib')} GiB | kld={rep.get('mean_kld')} | "
+            f"ppl={rep.get('holdout_ppl')} | ref={rep.get('refusal_rate')} | "
+            f"clos={rep.get('gemma4_closure_rate')} | tool={rep.get('gemma4_tool_call_rate')} | "
+            f"tg128={rep.get('tg128_tok_s')}",
+            flush=True,
         )
 
     verdict = evaluate_e2b_go_no_go(cond_reports)

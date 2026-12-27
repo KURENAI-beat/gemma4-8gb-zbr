@@ -309,15 +309,20 @@ def run_raw_completion(
     ]
     if kv_q8:
         cmd.extend(["-ctk", "q8_0", "-ctv", "q8_0"])
-    proc = subprocess.run(
-        cmd,
-        text=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        timeout=timeout_sec,
-        check=False,
-    )
+    try:
+        proc = subprocess.run(
+            cmd,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout_sec,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return ""
     out = proc.stdout or ""
     if out.startswith(prompt):
         return out[len(prompt) :]
@@ -409,7 +414,15 @@ def run_holdout_kld_eval(
     ]
     if base_logits_file is not None and base_logits_file.exists():
         cmd.extend(["--kl-divergence", "--kl-divergence-base", str(base_logits_file)])
-    proc = subprocess.run(cmd, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, check=False)
+    proc = subprocess.run(
+        cmd,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        check=False,
+    )
     return parse_perplexity_and_kld_output(proc.stdout or "")
 
 
@@ -438,8 +451,11 @@ def run_llama_bench(llama_bin_dir: Path, gguf_path: Path) -> Dict[str, float]:
         "-o",
         "json",
     ]
-    out = subprocess.check_output(cmd, text=True)
-    rows = json.loads(out)
+    try:
+        out = subprocess.check_output(cmd, text=True, encoding="utf-8", errors="replace")
+        rows = json.loads(out)
+    except Exception:
+        return {}
     res: Dict[str, float] = {}
     for row in rows:
         if row.get("n_prompt", 0) > 0 and row.get("n_gen", 0) == 0:
