@@ -99,7 +99,9 @@ Hugging Face 上の公式 `config.json` および `ggml-org/llama.cpp/src/models
 
 ## 5. Hugging Face 10,000+ DL & GitHub 公開チェックリスト
 
-- [ ] **Model Card YAML:** `base_model: google/gemma-4-26B-A4B-it`（12Bは `google/gemma-4-12B-it`）、`library_name: gguf`、`pipeline_tag: text-generation` を明記（公式 Model Tree の Quantizations 自動掲載用）。
-- [ ] **ファイル命名＆同梱構成:** Ollama のデフォルト解決と16GB層取り込みのため、26Bリポジトリには **`<Model>-8GB-Q2_0.gguf`（6.68 GiB 主役）** と **`<Model>-Q4_K_M.gguf`（15.6 GiB 同梱）** を両方配置する（`PQ2_0`, `F8_E4M3`, `PTQ1_0` は置かない）。
-- [ ] **セキュリティ証明（Agent Takeout 対策）：** 公式 `tokenizer_config.json` / `chat_template.jinja` と GGUF 内 `tokenizer.chat_template` の **SHA-256 ハッシュ完全一致検証ワンライナー** を README 冒頭に掲載。
-- [ ] **本家 `llama.cpp` への貢献PR:** `quantize_q2_0` の `Signed-d 4-level + imatrix` 修正PRを提出し、技術スレッド（`r/LocalLLaMA` & X）で実測SQNR改善（`2.89 dB → 9.10 dB`）と15秒動画（`12 tok/s → 110+ tok/s` on RTX 4060 Laptop 8GB）を公開。
+詳細仕様および 2026-12-27 時点の Hugging Face 全33リポジトリ市場調査データは **[`docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md`](STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md)** および **[`results/hf_gemma4_market_and_packaging_audit_2026-12-27.json`](../results/hf_gemma4_market_and_packaging_audit_2026-12-27.json)** を参照。
+
+- [ ] **リポジトリ分割の鉄則（別サイズ混在禁止）：** `26B-A4B` と `12B-QAT` は決して1つのHFリポジトリに混ぜず、**2つの独立リポジトリ**に分けてそれぞれ `base_model: google/gemma-4-26B-A4B-it` / `base_model: google/gemma-4-12B-it`、`library_name: gguf`、`pipeline_tag: text-generation` を明記する（公式 Model Tree → Quantizations 自動掲載と `ollama run` タグ解決を壊さないため）。
+- [ ] **1リポジトリ内のマルチ量子化ラダー同梱（DL数合算＆全VRAM層獲得）：** Hugging Face の GGUF DL 統計はリポジトリ内の**全 `.gguf` ファイルへの `GET` / `HEAD` リクエストの合算**で集計されるため、各リポジトリ内に5段階の標準量子化（26B: `8GB-ZBR-Q2_0` [`~6.68 GiB`] + `Q3_K_M` + `Q4_K_M` [Ollama デフォルトタグ必須] + `Q6_K` + `Q8_0`、12B: `Q3_K_M` + `8GB-ZBR-Q4_K_M` [`~6.48 GiB`, 8GB主役兼Ollamaデフォルト] + `Q5_K_M` + `Q6_K` + `Q8_0`）を同梱する（`recipes/run_full_pipeline.sh` の `BUILD_COMPANION_LADDER=1` で生成可能。`PQ2_0`, `F8_E4M3`, `PTQ1_0` は置かない）。
+- [ ] **セキュリティ証明（Agent Takeout 対策 ＆ ルート `template` 禁止）：** 公式 `chat_template.jinja` と GGUF 内 `tokenizer.chat_template` の **SHA-256 ハッシュ完全一致検証ワンライナー** を README 冒頭に掲載し、Ollama の Go テンプレート解釈と衝突する生の Jinja `template` ファイルをリポジトリ直下に置かない。
+- [ ] **本家 `llama.cpp` への貢献PR（Myric 等の先行検証クレジット明記）：** `quantize_q2_0` の `Signed-d 4-level + imatrix` 修正PRを提出し、技術スレッド（`r/LocalLLaMA` & X）で実機検証済みの VRAM・`tok/s`・KLD・拒否率と15秒比較動画を誠実に公開。

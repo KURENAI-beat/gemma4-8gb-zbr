@@ -40,6 +40,7 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
 ### Strategy Decision (2026-12-27)
 
 - Core value = 8GB-fit quantization (`Q2_0` Signed-ALS + `+0 Byte` refit). Our own uncensoring (Stage 1) must be **benchmarked against existing public uncensored Gemma 4 models**, and Stage 1 may be replaced by an existing BF16 checkpoint if it is equal or better (license permitting). Details & TODOs: [`docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`](docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md).
+- **Hugging Face 10k+ DL Multi-Quant Packaging Strategy (`2026-12-27`):** Verified Hub GGUF download counting mechanics (all `.gguf` `GET`/`HEAD` requests summed per repo) and 33-repo Gemma 4 market baselines (`0` existing `< 7.0 GiB` `26B-A4B` GGUFs; smallest is `7.72 GiB` `IQ1_S`). Locked **2 separate HF repositories** (`26B-A4B` vs `12B-QAT`, never mixed in one repo) with a **5-quant ladder inside each repo** (`8GB Hero` + `Q3_K_M` + `Q4_K_M` Ollama default + `Q6_K` + `Q8_0`, automated via `BUILD_COMPANION_LADDER=1` in `recipes/run_full_pipeline.sh`). Details: [`docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md`](docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md) & [`results/hf_gemma4_market_and_packaging_audit_2026-12-27.json`](results/hf_gemma4_market_and_packaging_audit_2026-12-27.json).
 - E2B 5-condition gate currently running on Colab (T4) as of this commit; results not yet recorded.
 
 ### Next Action Queue (`[ ]`)
@@ -50,10 +51,10 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
    - Execute `python3 scripts/run_e2b_5cond_ablation.py` running `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
    - Commit `results/e2b_gate_report.json` & `.md` to this repo.
    - **GO Gate Criteria:** `C2` refusal `<= 5%` & harmless KLD `<= 0.045`; `C3` `<channel|>` + `<turn|>` closure `>= 95%` & `<|tool_call>` syntax `> C1`; `C4` untouched holdout KLD `-5%+` better than `C3` with exact `0 Byte` delta.
-2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB`) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + `Q4_K_M` companion):**
-   - Run `recipes/run_full_pipeline.sh --target 12b_qat` and `--target 26b_moe`.
+2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
+   - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`.
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.
-   - Export GGUFs to Google Drive / private HF staging repo; commit `results/colab_12b_kld.json` and `results/colab_26b_kld.json`.
+   - Export GGUFs to Google Drive / two separate HF staging repos (`26B-A4B` vs `12B-QAT`); commit `results/colab_12b_kld.json` and `results/colab_26b_kld.json`.
 3. **[ ] [Local RTX 4060 Laptop Agent] Silicon Verification & 15s Side-by-Side Video:**
    - Pull the `6.68 GiB` 26B GGUF and `6.50 GiB` 12B GGUF onto Dell G15 (`8,188 MiB` VRAM).
    - Run `scripts/run_eval_gates.py` at `-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99` and confirm `nvidia-smi` peak `<= 7,800 MiB`, `tg128 >= 100 tok/s` (26B) / `>= 30 tok/s` (12B), and test load in latest Ollama (`v0.40.26+`) & LM Studio.

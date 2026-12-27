@@ -48,9 +48,15 @@ Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com
 
 ## Available Files
 
-| File | Target Size | Target GPU | Notes |
+Separate `26B-A4B` MoE weights are published in their own dedicated repository so `base_model` linkage and `ollama run` tag resolution remain unambiguous.
+
+| File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | Measured sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, Stage 4 `+0 Byte` sequential refit |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf` | `~5.7 GiB` *(exact: `[TBD]`)* | **6GB–8GB VRAM** (RTX 3060 Laptop 6GB / multi-app 8GB) | Compact `imatrix` build (`token_embd.weight` in `Q6_K`) |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, Stage 4 `+0 Byte` sequential refit |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf` | `~8.4 GiB` *(exact: `[TBD]`)* | **10GB–12GB VRAM** (RTX 3080 10GB / 3060 12GB / 4070 12GB) | Mid-range desktop GPU tier |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf` | `~9.8 GiB` *(exact: `[TBD]`)* | **12GB–16GB VRAM** | High-precision 6-bit build |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf` | `~12.6 GiB` *(exact: `[TBD]`)* | **16GB+ VRAM / Mac 16GB–24GB Unified** | Near-lossless 8-bit QAT reference build |
 
 ---
 

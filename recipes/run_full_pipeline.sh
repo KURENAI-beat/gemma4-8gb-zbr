@@ -117,15 +117,50 @@ python3 scripts/refit_gguf_scales.py \
   --report-json "results/colab_${TARGET}_refit.json" \
   "${GGML_LIB_ARGS[@]}"
 
-# Optional 16GB-VRAM companion Q4_K_M build for 26B-A4B Hugging Face repo packaging
-if [[ "${TARGET}" == "26b_moe" && "${BUILD_Q4KM_COMPANION:-0}" == "1" ]]; then
-  echo "=== [Stage 4.5] Building Companion Q4_K_M GGUF for 16GB+ Users ==="
-  "${LLAMA_BIN}/llama-quantize" \
-    --imatrix "${WORKDIR}/abliterated.imatrix" \
-    --token-embedding-type q6_k \
-    "${WORKDIR}/teacher_bf16.gguf" \
-    "${WORKDIR}/Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf" \
-    Q4_K_M
+# Optional multi-quant companion ladder for Hugging Face download aggregation
+# (see docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md: separate repos per base model,
+#  5-quant ladder inside each repo; BUILD_Q4KM_COMPANION=1 remains supported)
+COMPANION_LIST="${COMPANION_QUANTS:-}"
+if [[ -z "${COMPANION_LIST}" ]]; then
+  if [[ "${BUILD_COMPANION_LADDER:-0}" == "1" ]]; then
+    if [[ "${TARGET}" == "26b_moe" ]]; then
+      COMPANION_LIST="Q3_K_M Q4_K_M Q6_K Q8_0"
+    elif [[ "${TARGET}" == "12b_qat" ]]; then
+      COMPANION_LIST="Q3_K_M Q5_K_M Q6_K Q8_0"
+    fi
+  elif [[ "${TARGET}" == "26b_moe" && "${BUILD_Q4KM_COMPANION:-0}" == "1" ]]; then
+    COMPANION_LIST="Q4_K_M"
+  fi
+fi
+
+if [[ -n "${COMPANION_LIST}" ]]; then
+  case "${TARGET}" in
+    26b_moe) COMPANION_PREFIX="Gemma-4-26B-A4B-Uncensored-ZBR" ;;
+    12b_qat) COMPANION_PREFIX="Gemma-4-12B-QAT-Uncensored-ZBR" ;;
+    *)       COMPANION_PREFIX="${OUT_STEM}" ;;
+  esac
+  for CQUANT in ${COMPANION_LIST}; do
+    COMPANION_OUT="${WORKDIR}/${COMPANION_PREFIX}-${CQUANT}.gguf"
+    echo "=== [Stage 4.5] Building Companion ${CQUANT} GGUF -> ${COMPANION_OUT} ==="
+    "${LLAMA_BIN}/llama-quantize" \
+      --imatrix "${WORKDIR}/abliterated.imatrix" \
+      --token-embedding-type q6_k \
+      "${WORKDIR}/teacher_bf16.gguf" \
+      "${COMPANION_OUT}" \
+      "${CQUANT}"
+    if [[ "${REFIT_COMPANIONS:-0}" == "1" ]]; then
+      python3 scripts/refit_gguf_scales.py \
+        --verify-c-parity \
+        --quant-gguf "${COMPANION_OUT}" \
+        --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
+        --imatrix "${WORKDIR}/abliterated.imatrix" \
+        --activations "${WORKDIR}/stage1_acts.npz" \
+        --mode mlp_sequential \
+        --seq-damping 0.40 \
+        --report-json "results/colab_${TARGET}_${CQUANT}_refit.json" \
+        "${GGML_LIB_ARGS[@]}"
+    fi
+  done
 fi
 
 echo "=== [Stage 5] Running Automated Evaluation & Integrity Gate ==="

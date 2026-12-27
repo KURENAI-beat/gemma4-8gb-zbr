@@ -1,0 +1,143 @@
+{
+  "audit_date": "2026-12-27",
+  "scope": "Hugging Face Gemma 4 GGUF ecosystem download baselines, sub-7.0 GiB 26B-A4B vacancy check, Hub GGUF download counting mechanics, and Ollama/LM Studio compatibility audit",
+  "hf_download_counting_spec": {
+    "source_url": "https://huggingface.co/docs/hub/models-download-stats",
+    "safetensors_default_rule": "Counts HTTP requests to config.json only (prevents multi-shard double counting)",
+    "gguf_rule": "Every *.gguf file (including mmproj-*.gguf) is self-contained; all HTTP GET and HEAD requests to every .gguf file in the repository are summed into the repository download total",
+    "ollama_default_tag_rule": "When no :tag is passed to 'ollama run hf.co/<user>/<repo>', Ollama automatically prefers Q4_K_M if present in the repository (https://huggingface.co/docs/hub/ollama)",
+    "packaging_implication": "Separate repositories per base model (26B-A4B vs 12B-QAT) for clean base_model Model Tree linkage and tag resolution, with 5+ standard quantization tiers (8GB Hero + Q3_K_M + Q4_K_M + Q6_K + Q8_0) bundled inside each repository"
+  },
+  "sub_7gib_gemma4_26b_a4b_check": {
+    "scanned_gguf_repositories": 33,
+    "existing_sub_7_0_gib_single_file_gguf_count": 0,
+    "smallest_existing_file_on_hub": {
+      "repo": "mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-i1-GGUF",
+      "filename": "gemma-4-26B-A4B-it-ultra-uncensored-heretic.i1-IQ1_S.gguf",
+      "size_gib": 7.72,
+      "size_gb": 8.29,
+      "fits_8gb_vram_offload_0_at_16k": false
+    }
+  },
+  "official_gemma4_architecture_verification": {
+    "gemma_4_26B_A4B_it": {
+      "total_params_safetensors": 25805936206,
+      "active_params_approx": "3.8B-4.0B",
+      "num_hidden_layers": 30,
+      "sliding_layers": 25,
+      "full_attention_layers": 5,
+      "sliding_window": 1024,
+      "hidden_size": 2816,
+      "shared_intermediate_size": 2112,
+      "moe_intermediate_size": 704,
+      "num_experts": 128,
+      "top_k_experts": 8,
+      "tie_word_embeddings": true,
+      "hidden_size_per_layer_input_ple": 0,
+      "attention_k_eq_v": true,
+      "kv_cache_16k_q8_0_mib": {
+        "swa_unified_k_eq_v": 191.2,
+        "swa_separate_kv": 276.2
+      }
+    },
+    "gemma_4_12B_it": {
+      "total_params_safetensors": 11959730224,
+      "num_hidden_layers": 48,
+      "sliding_layers": 40,
+      "full_attention_layers": 8,
+      "sliding_window": 1024,
+      "hidden_size": 3840,
+      "intermediate_size": 15360,
+      "tie_word_embeddings": true,
+      "hidden_size_per_layer_input_ple": 0,
+      "attention_k_eq_v": true,
+      "official_qat_q4_0_gguf_gib": 6.50,
+      "kv_cache_16k_q8_0_mib": {
+        "swa_unified_k_eq_v": 238.0,
+        "swa_separate_kv": 306.0
+      }
+    }
+  },
+  "hf_gguf_download_baselines_2026_12_27": [
+    {
+      "repo": "unsloth/gemma-4-26B-A4B-it-GGUF",
+      "category": "26B-A4B Standard Multi-Quant",
+      "smallest_gib": 9.24,
+      "downloads_30d": 4825950,
+      "downloads_all_time": 21540349,
+      "likes": 1439
+    },
+    {
+      "repo": "llmfan46/gemma-4-26B-A4B-it-ultra-uncensored-heretic-GGUF",
+      "category": "26B-A4B Uncensored Multi-Quant",
+      "smallest_gib": 12.37,
+      "downloads_30d": 368676,
+      "downloads_all_time": 899183,
+      "likes": 238
+    },
+    {
+      "repo": "HauhauCS/Gemma4-26B-A4B-Uncensored-HauhauCS-Balanced",
+      "category": "26B-A4B Uncensored Multi-Quant",
+      "smallest_gib": 9.67,
+      "downloads_30d": 210078,
+      "downloads_all_time": 998717,
+      "likes": 352
+    },
+    {
+      "repo": "mradermacher/gemma-4-26B-A4B-it-ultra-uncensored-heretic-i1-GGUF",
+      "category": "26B-A4B Uncensored imatrix Multi-Quant",
+      "smallest_gib": 7.72,
+      "downloads_30d": 144839,
+      "downloads_all_time": 1143689,
+      "likes": 82
+    },
+    {
+      "repo": "SC117/gemma-4-26B-A4B-it-qat-heretic-GGUF",
+      "category": "26B-A4B QAT Uncensored",
+      "smallest_gib": 13.27,
+      "downloads_30d": 125734,
+      "downloads_all_time": 224792,
+      "likes": 68
+    },
+    {
+      "repo": "groxaxo/Huihui-gemma-4-26B-A4B-it-abliterated-GGUF",
+      "category": "26B-A4B Abliterated Multi-Quant",
+      "smallest_gib": 9.20,
+      "downloads_30d": 76706,
+      "downloads_all_time": 346281,
+      "likes": 64
+    },
+    {
+      "repo": "zaakirio/gemma-4-12b-it-uncensored-GGUF",
+      "category": "12B Uncensored Multi-Quant",
+      "smallest_gib": null,
+      "downloads_30d": 109442,
+      "downloads_all_time": 577790,
+      "likes": 89
+    },
+    {
+      "repo": "HauhauCS/Gemma-4-E4B-Uncensored-HauhauCS-Aggressive",
+      "category": "E4B 8GB-Fit Uncensored Multi-Quant",
+      "smallest_gib": 4.13,
+      "downloads_30d": 811793,
+      "downloads_all_time": 9540474,
+      "likes": 1772
+    }
+  ],
+  "runtime_compatibility_verification": {
+    "ggml_type_q2_0": {
+      "enum_id": 42,
+      "block_size": 64,
+      "bpw": 2.25,
+      "cuda_sm89_mul_mat_id_mmvq": "vec_dot_q2_0_q8_1 (dp4a native, PR #25707)",
+      "cuda_sm89_mul_mat_id_mmq": "mmq_load_tiles_q2_0 (native, PR #25707)",
+      "ollama_support": "Supported since v0.40.6 (2026-10-16), verified in v0.40.26 fs/gguf/tensor.go",
+      "lm_studio_support": "Supported in stable builds bundling llama.cpp >= b11556",
+      "excluded_incompatible_types": [
+        "PQ2_0 (142) - Ollama tag substring collision (#19976)",
+        "F8_E4M3 (43) - Missing in Ollama fs/gguf/tensor.go (#20636)",
+        "PTQ1_0 (143) - Missing in Ollama fs/gguf/tensor.go (#20636)"
+      ]
+    }
+  }
+}

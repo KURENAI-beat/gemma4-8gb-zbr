@@ -50,12 +50,15 @@ This release uses three audited, stock-compatible fixes:
 
 ## Available Files
 
-All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_E4M3`, or `PTQ1_0` to avoid Ollama compatibility issues).
+All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_E4M3`, or `PTQ1_0` to avoid Ollama compatibility issues). Separate `12B-QAT` dense weights are published in their own dedicated repository so `base_model` linkage and `ollama run` tag resolution remain unambiguous.
 
-| File | Target Size | Target GPU | Notes |
+| File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `~6.68 GiB` *(exact: `[TBD: results/colab_26b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | Hero build: `ffn_down_exps` in rescued `Signed-Q2_0`, `token_embd.weight` tied in `IQ4_XS`, Stage 4 `+0 Byte` refit |
-| `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `~15.6 GiB` *(exact: `[TBD]`)* | **16GB–24GB VRAM** | Companion high-precision build (`token_embd.weight` in `Q6_K`) |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `~6.68 GiB` *(exact: `[TBD: results/colab_26b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Hero build:** `ffn_down_exps` in rescued `Signed-Q2_0`, `token_embd.weight` tied in `IQ4_XS`, Stage 4 `+0 Byte` refit |
+| `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | `~12.4 GiB` *(exact: `[TBD]`)* | **16GB VRAM** (RTX 4060 Ti 16GB / Mac 16GB) | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
+| `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `~15.6 GiB` *(exact: `[TBD]`)* | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; balanced high-precision companion (`token_embd.weight` in `Q6_K`) |
+| `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` *(exact: `[TBD]`)* | **24GB VRAM** (RTX 3090 / 4090) | High-precision desktop GPU build |
+| `Gemma-4-26B-A4B-Uncensored-ZBR-Q8_0.gguf` | `~26.8 GiB` *(exact: `[TBD]`)* | **32GB+ VRAM / Mac 36GB+ Unified** | Near-lossless 8-bit reference build |
 
 ---
 
