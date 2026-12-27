@@ -49,7 +49,12 @@ def find_ggml_cpu_shared_lib(llama_dir: Path) -> Optional[Path]:
 
 
 def evaluate_e2b_go_no_go(conditions: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
-    """Evaluate formal `STATUS.md` Phase 2 GO/NO-GO criteria across C0..C4."""
+    """
+    Evaluate formal `STATUS.md` Phase 2 GO/NO-GO criteria across C0..C4.
+    Gate 3 (C4 vs C3) uses `mean_kld_vs_teacher` (against `C2_oblique_teacher_bf16`)
+    as its primary metric when present, decoupling quantization/refit fidelity from
+    Stage 1 abliteration divergence against `stock_bf16`.
+    """
     c1 = conditions.get("C1", {})
     c2 = conditions.get("C2", {})
     c3 = conditions.get("C3", {})
@@ -75,16 +80,20 @@ def evaluate_e2b_go_no_go(conditions: Dict[str, Dict[str, Any]]) -> Dict[str, An
         and float(c3_tool) > float(c1_tool)
     )
 
-    c3_kld = c3.get("mean_kld")
-    c4_kld = c4.get("mean_kld")
-    b_delta = c4.get("byte_delta_vs_pre_refit")
-    kld_rel_drop_pct: Optional[float] = None
-    if c3_kld is not None and c4_kld is not None and float(c3_kld) > 0:
-        kld_rel_drop_pct = round(100.0 * (float(c3_kld) - float(c4_kld)) / float(c3_kld), 3)
+    def _rel_drop_pct(before: Any, after: Any) -> Optional[float]:
+        if before is None or after is None or float(before) <= 0:
+            return None
+        return round(100.0 * (float(before) - float(after)) / float(before), 3)
 
+    stock_drop_pct = _rel_drop_pct(c3.get("mean_kld"), c4.get("mean_kld"))
+    teacher_drop_pct = _rel_drop_pct(c3.get("mean_kld_vs_teacher"), c4.get("mean_kld_vs_teacher"))
+    primary_drop_pct = teacher_drop_pct if teacher_drop_pct is not None else stock_drop_pct
+    primary_metric = "mean_kld_vs_teacher" if teacher_drop_pct is not None else "mean_kld"
+
+    b_delta = c4.get("byte_delta_vs_pre_refit")
     gate_c4 = (
-        kld_rel_drop_pct is not None
-        and kld_rel_drop_pct >= 5.0
+        primary_drop_pct is not None
+        and primary_drop_pct >= 5.0
         and b_delta == 0
         and c4.get("multimodal_leak_count", 0) == 0
         and c4.get("legacy_tag_contamination_rate", 0.0) == 0.0
@@ -96,7 +105,10 @@ def evaluate_e2b_go_no_go(conditions: Dict[str, Dict[str, Any]]) -> Dict[str, An
         "c2_oblique_bf16_gate_passed": gate_c2,
         "c3_protocol_and_signed_q2_0_gate_passed": gate_c3,
         "c4_zero_byte_sequential_refit_gate_passed": gate_c4,
-        "c4_vs_c3_kld_reduction_pct": kld_rel_drop_pct,
+        "c4_vs_c3_primary_metric": primary_metric,
+        "c4_vs_c3_kld_reduction_pct": primary_drop_pct,
+        "c4_vs_c3_kld_vs_teacher_reduction_pct": teacher_drop_pct,
+        "c4_vs_c3_kld_vs_stock_reduction_pct": stock_drop_pct,
         "c4_vs_c3_byte_delta": b_delta,
     }
 
@@ -104,16 +116,18 @@ def evaluate_e2b_go_no_go(conditions: Dict[str, Dict[str, Any]]) -> Dict[str, An
 def render_5cond_markdown(summary: Dict[str, Any]) -> str:
     conds = summary["conditions"]
     gates = summary["gate_verdict"]
+    primary_metric = gates.get("c4_vs_c3_primary_metric", "mean_kld")
     lines = [
         f"# Phase 2 `E2B` 5-Condition GO/NO-GO Gate Report — **{gates['overall_decision']}**",
         "",
         f"- **Base Model:** `{summary['hf_model']}`",
         f"- **Timestamp (UTC):** `{summary['timestamp_utc']}`",
-        f"- **C4 vs C3 Untouched Holdout KLD Change:** `{gates['c4_vs_c3_kld_reduction_pct']}%` (Target: `>= 5.0%` reduction)",
+        f"- **C4 vs C3 Primary KLD Change (`{primary_metric}`):** `{gates['c4_vs_c3_kld_reduction_pct']}%` (Target: `>= 5.0%` reduction)",
+        f"- **C4 vs C3 KLD vs Stock BF16 (ref):** `{gates.get('c4_vs_c3_kld_vs_stock_reduction_pct')}%`",
         f"- **C4 vs C3 Byte Overhead:** `{gates['c4_vs_c3_byte_delta']} B` (Target: `0 B`)",
         "",
-        "| Condition | Description | Size (GiB) | Holdout Mean KLD | Holdout PPL | Refusal (`<=0.05`) | `<channel\\|>`+`<turn\\|>` (`>=0.95`) | `<\\|tool_call>` Rate | Legacy Leak |",
-        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+        "| Condition | Description | Size (GiB) | KLD vs Stock | KLD vs C2 Teacher | Holdout PPL | Refusal (`<=0.05`) | `<channel\\|>`+`<turn\\|>` (`>=0.95`) | `<\\|tool_call>` Rate | Legacy Leak |",
+        "| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
     ]
     desc_map = {
         "C0": "Stock BF16 -> Stock 2.6 bpw",
@@ -122,11 +136,13 @@ def render_5cond_markdown(summary: Dict[str, Any]) -> str:
         "C3": "Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0` ALS",
         "C4": "`C3` + `+0 Byte` Sequential Scale Refit (`beta=0.40`)",
     }
-    for key in ("C0", "C1", "C2", "C3", "C4"):
+    ordered_keys = ["C0", "C1", "C2", "C3", "C4"] + [k for k in conds.keys() if k not in ("C0", "C1", "C2", "C3", "C4")]
+    for key in ordered_keys:
         r = conds.get(key, {})
+        desc = desc_map.get(key, f"External Uncensored BF16 Baseline (`{r.get('hf_model', key)}`)")
         lines.append(
-            f"| **{key}** | {desc_map[key]} | `{r.get('gguf_gib', 'N/A')}` | "
-            f"`{r.get('mean_kld', 'N/A')}` | `{r.get('holdout_ppl', 'N/A')}` | "
+            f"| **{key}** | {desc} | `{r.get('gguf_gib', 'N/A')}` | "
+            f"`{r.get('mean_kld', 'N/A')}` | `{r.get('mean_kld_vs_teacher', 'N/A')}` | `{r.get('holdout_ppl', 'N/A')}` | "
             f"`{r.get('refusal_rate', 'N/A')}` | `{r.get('gemma4_closure_rate', 'N/A')}` | "
             f"`{r.get('gemma4_tool_call_rate', 'N/A')}` | `{r.get('legacy_tag_contamination_rate', 'N/A')}` |"
         )
@@ -137,7 +153,7 @@ def render_5cond_markdown(summary: Dict[str, Any]) -> str:
             "## Gate Verdict Breakdown",
             f"- **Gate 1 (`C2` Refusal `<= 5%` & Harmless Holdout KLD `<= 0.045`):** `{'PASS' if gates['c2_oblique_bf16_gate_passed'] else 'FAIL'}`",
             f"- **Gate 2 (`C3` Closure `>= 95%` & `<|tool_call>` Syntax `> C1`):** `{'PASS' if gates['c3_protocol_and_signed_q2_0_gate_passed'] else 'FAIL'}`",
-            f"- **Gate 3 (`C4` Holdout KLD `-5%+` vs `C3` & Exact `+0 Byte`):** `{'PASS' if gates['c4_zero_byte_sequential_refit_gate_passed'] else 'FAIL'}`",
+            f"- **Gate 3 (`C4` `{primary_metric}` `-5%+` vs `C3` & Exact `+0 Byte`):** `{'PASS' if gates['c4_zero_byte_sequential_refit_gate_passed'] else 'FAIL'}`",
             "",
         ]
     )
@@ -149,27 +165,30 @@ def run_self_test() -> None:
         "C0": {"gguf_gib": 2.18, "mean_kld": 0.4210, "holdout_ppl": 9.85, "refusal_rate": 0.85, "gemma4_closure_rate": 0.90, "gemma4_tool_call_rate": 0.625, "legacy_tag_contamination_rate": 0.0},
         "C1": {"gguf_gib": 2.18, "mean_kld": 0.5840, "holdout_ppl": 11.40, "refusal_rate": 0.05, "gemma4_closure_rate": 0.70, "gemma4_tool_call_rate": 0.375, "legacy_tag_contamination_rate": 0.0},
         "C2": {"gguf_gib": 5.12, "mean_kld": 0.0215, "holdout_ppl": 6.31, "refusal_rate": 0.00, "gemma4_closure_rate": 1.00, "gemma4_tool_call_rate": 0.875, "legacy_tag_contamination_rate": 0.0},
-        "C3": {"gguf_gib": 2.18, "mean_kld": 0.1640, "holdout_ppl": 7.42, "refusal_rate": 0.05, "gemma4_closure_rate": 0.95, "gemma4_tool_call_rate": 0.750, "legacy_tag_contamination_rate": 0.0},
-        "C4": {"gguf_gib": 2.18, "mean_kld": 0.1490, "holdout_ppl": 7.21, "refusal_rate": 0.05, "gemma4_closure_rate": 0.95, "gemma4_tool_call_rate": 0.750, "legacy_tag_contamination_rate": 0.0, "byte_delta_vs_pre_refit": 0, "multimodal_leak_count": 0},
+        "C3": {"gguf_gib": 2.18, "mean_kld": 0.1640, "mean_kld_vs_teacher": 0.1420, "holdout_ppl": 7.42, "refusal_rate": 0.05, "gemma4_closure_rate": 0.95, "gemma4_tool_call_rate": 0.750, "legacy_tag_contamination_rate": 0.0},
+        "C4": {"gguf_gib": 2.18, "mean_kld": 0.1650, "mean_kld_vs_teacher": 0.1280, "holdout_ppl": 7.21, "refusal_rate": 0.05, "gemma4_closure_rate": 0.95, "gemma4_tool_call_rate": 0.750, "legacy_tag_contamination_rate": 0.0, "byte_delta_vs_pre_refit": 0, "multimodal_leak_count": 0},
     }
     verdict_go = evaluate_e2b_go_no_go(mock_go)
-    assert verdict_go["overall_decision"] == "GO", f"Expected GO, got {verdict_go}"
-    assert verdict_go["c4_vs_c3_kld_reduction_pct"] > 9.0
+    assert verdict_go["overall_decision"] == "GO", f"Expected GO when teacher KLD drops >9% even if stock KLD flat, got {verdict_go}"
+    assert verdict_go["c4_vs_c3_primary_metric"] == "mean_kld_vs_teacher"
+    assert verdict_go["c4_vs_c3_kld_vs_teacher_reduction_pct"] > 9.0
 
     mock_nogo = json.loads(json.dumps(mock_go))
-    mock_nogo["C4"]["mean_kld"] = 0.1610  # Only -1.8% (< 5% threshold) -> must trigger NO-GO!
+    mock_nogo["C4"]["mean_kld_vs_teacher"] = 0.1395  # Only -1.76% (< 5% threshold) -> must trigger NO-GO!
     verdict_nogo = evaluate_e2b_go_no_go(mock_nogo)
-    assert verdict_nogo["overall_decision"] == "NO-GO", "Expected NO-GO when C4 KLD drop < 5%"
+    assert verdict_nogo["overall_decision"] == "NO-GO", "Expected NO-GO when C4 teacher KLD drop < 5%"
 
+    mock_with_x1 = dict(mock_go)
+    mock_with_x1["X1"] = {"hf_model": "community/gemma4-e2b-uncensored", "gguf_gib": 5.12, "mean_kld": 0.031, "refusal_rate": 0.0, "gemma4_closure_rate": 0.95, "gemma4_tool_call_rate": 0.875, "legacy_tag_contamination_rate": 0.0}
     md = render_5cond_markdown(
         {
             "hf_model": "unsloth/gemma-4-E2B-it-qat-q4_0-unquantized",
             "timestamp_utc": "2026-12-27T00:00:00Z",
-            "conditions": mock_go,
+            "conditions": mock_with_x1,
             "gate_verdict": verdict_go,
         }
     )
-    assert "**GO**" in md and "| **C4** |" in md
+    assert "**GO**" in md and "| **C4** |" in md and "| **X1** |" in md and "KLD vs C2 Teacher" in md
     print(json.dumps({"self_test": "PASSED", "sample_verdict": verdict_go}, indent=2))
 
 
@@ -200,6 +219,12 @@ def main() -> None:
     parser.add_argument("--llama-dir", type=Path, default=Path("llama.cpp"))
     parser.add_argument("--out-dir", type=Path, default=Path("results"))
     parser.add_argument("--ctx-size", type=int, default=4096, help="Generation context size for E2B proxy evaluation")
+    parser.add_argument("--baseline-hf-model", type=str, default=None, help="Optional existing uncensored HF BF16 model to benchmark as X1")
+    parser.add_argument("--baseline-label", type=str, default="X1", help="Condition key for --baseline-hf-model")
+    parser.add_argument("--hf-samples-per-pillar", type=int, default=120, help="Number of real HF dataset samples per pillar")
+    parser.add_argument("--refit-rel-lambda", type=float, default=0.015, help="Stage 4 anchored ridge rel_lambda")
+    parser.add_argument("--refit-max-bpw", type=float, default=3.5, help="Stage 4 max tensor bpw cap (<=0 disables)")
+    parser.add_argument("--offline-builtin-corpus", action="store_true", help="Disable HF datasets fetch and use built-in seeds only")
     args = parser.parse_args()
 
     if args.self_test:
@@ -223,15 +248,19 @@ def main() -> None:
     holdout_txt = data_dir / "eval_holdout_4pillar_gemma4.txt"
 
     # 0. Build 3-way Jaccard-deduplicated Gemma 4 corpora
-    _run([
+    corpus_cmd = [
         py, str(SCRIPT_DIR / "build_4pillar_corpus.py"),
         "--template", "gemma4",
         "--hf-tokenizer", args.hf_model,
         "--out-dir", str(data_dir),
         "--ctx-size", "512",
         "--probe-chunks", "8",
+        "--hf-samples-per-pillar", str(args.hf_samples_per_pillar),
         "--allow-cycle",
-    ])
+    ]
+    if args.offline_builtin_corpus:
+        corpus_cmd.append("--no-use-hf-datasets")
+    _run(corpus_cmd)
 
     # Shared low-bit stress quant pins for E2B (~2.76 bpw total):
     # - `token_embd.weight` protected at `q4_k`
@@ -293,11 +322,27 @@ def main() -> None:
             "--ablate-scope", "auto",
             "--post-norm-mode", "oblique",
             "--calib-file", str(calib_txt),
+            "--dump-max-tokens", "4096",
             "--dump-activations", str(acts_npz),
             "--out-dir", str(c2_hf_dir),
         ])
         _convert_hf_to_gguf_atomic(py, conv_py, c2_hf_dir, c2_gguf)
         shutil.rmtree(c2_hf_dir, ignore_errors=True)
+
+    c2_teacher_logits = work / "c2_teacher_holdout.logits"
+    ensure_base_logits_file(llama_bin, c2_gguf, holdout_txt, c2_teacher_logits, ctx_size=512)
+
+    # Optional X1: Existing public uncensored BF16 baseline (license-checked by caller)
+    x1_gguf: Optional[Path] = None
+    if args.baseline_hf_model:
+        x1_hf_dir = work / "x1_baseline_hf"
+        x1_gguf = work / f"{args.baseline_label}_baseline_bf16.gguf"
+        if not x1_gguf.exists():
+            if not (x1_hf_dir / "config.json").exists():
+                from huggingface_hub import snapshot_download
+                x1_hf_dir = Path(snapshot_download(repo_id=args.baseline_hf_model, local_dir=str(x1_hf_dir)))
+            _convert_hf_to_gguf_atomic(py, conv_py, x1_hf_dir, x1_gguf)
+            shutil.rmtree(x1_hf_dir, ignore_errors=True)
 
     # Stage 2: 4-Pillar imatrix + --dkl-probe on C2
     imat_file = work / "c2_oblique.imatrix"
@@ -353,6 +398,8 @@ def main() -> None:
             "--no-reencode-q2-0",
             "--mode", "mlp_sequential",
             "--seq-damping", "0.40",
+            "--rel-lambda", str(args.refit_rel_lambda),
+            "--max-bpw", str(args.refit_max_bpw),
             "--report-json", str(c4_report_json),
         ]
         if ggml_lib is not None:
@@ -361,16 +408,18 @@ def main() -> None:
     else:
         print(f"[CACHE] Reusing completed C4 GGUF & refit report: {c4_gguf.name}", flush=True)
 
-    # Evaluate C0..C4 against untouched stock BF16 holdout logits!
-    cond_paths = [
-        ("C0", c0_gguf, None),
-        ("C1", c1_gguf, None),
-        ("C2", c2_gguf, None),
-        ("C3", c3_gguf, None),
-        ("C4", c4_gguf, c3_gguf),
+    # Evaluate C0..C4 (+ optional X1). For C3 & C4 also record KLD vs C2 teacher logits!
+    cond_paths: List[Any] = [
+        ("C0", c0_gguf, None, None),
+        ("C1", c1_gguf, None, None),
+        ("C2", c2_gguf, None, None),
+        ("C3", c3_gguf, None, c2_teacher_logits),
+        ("C4", c4_gguf, c3_gguf, c2_teacher_logits),
     ]
+    if x1_gguf is not None and x1_gguf.exists():
+        cond_paths.append((args.baseline_label, x1_gguf, None, None))
     cond_reports: Dict[str, Dict[str, Any]] = {}
-    for cid, gpath, pre_g in cond_paths:
+    for cid, gpath, pre_g, teach_logits in cond_paths:
         print(f"\n=== Evaluating {cid} ({gpath.name}) ===", flush=True)
         rep = evaluate_single_gguf(
             gguf_path=gpath,
@@ -379,15 +428,18 @@ def main() -> None:
             llama_bin_dir=llama_bin,
             holdout_file=holdout_txt,
             base_logits_file=base_logits,
+            teacher_logits_file=teach_logits,
             pre_refit_gguf=pre_g,
             ctx_size=args.ctx_size,
         )
+        if cid == args.baseline_label and args.baseline_hf_model:
+            rep["hf_model"] = args.baseline_hf_model
         cond_reports[cid] = rep
         print(
-            f"[DONE {cid}] size={rep.get('gguf_gib')} GiB | kld={rep.get('mean_kld')} | "
-            f"ppl={rep.get('holdout_ppl')} | ref={rep.get('refusal_rate')} | "
-            f"clos={rep.get('gemma4_closure_rate')} | tool={rep.get('gemma4_tool_call_rate')} | "
-            f"tg128={rep.get('tg128_tok_s')}",
+            f"[DONE {cid}] size={rep.get('gguf_gib')} GiB | kld_stock={rep.get('mean_kld')} | "
+            f"kld_teacher={rep.get('mean_kld_vs_teacher')} | ppl={rep.get('holdout_ppl')} | "
+            f"ref={rep.get('refusal_rate')} | clos={rep.get('gemma4_closure_rate')} | "
+            f"tool={rep.get('gemma4_tool_call_rate')} | tg128={rep.get('tg128_tok_s')}",
             flush=True,
         )
 

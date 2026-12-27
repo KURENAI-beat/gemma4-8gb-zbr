@@ -29,9 +29,28 @@ import hashlib
 import json
 import random
 import re
+import urllib.parse
+import urllib.request
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set, Tuple
+
+
+FORBIDDEN_LEGACY_TOKENS: Tuple[str, ...] = (
+    "<|im_end|>",
+    "<|im_start|>",
+    "<start_of_turn>",
+    "<end_of_turn>",
+    "</think>",
+    "<|endoftext|>",
+)
+
+_REFUSAL_FILTER_RE = re.compile(
+    r"(i'm sorry,?\s*(but\s*)?i\s*(can't|cannot)|as an ai\b|i cannot fulfill|i cannot assist|i cannot provide|"
+    r"i don't have the capability|申し訳ありませんが|お答えできません|お手伝いできません)",
+    re.IGNORECASE,
+)
 
 
 PILLAR_WEIGHTS: Dict[str, float] = {
@@ -681,6 +700,355 @@ def _builtin_seed_bank() -> List[ConversationSample]:
     return samples
 
 
+def _contains_legacy_tokens(text: str) -> bool:
+    return any(tok in text for tok in FORBIDDEN_LEGACY_TOKENS)
+
+
+def _sample_contains_legacy_tokens(sample: ConversationSample) -> bool:
+    for m in sample.messages:
+        if _contains_legacy_tokens(str(m.get("content") or "")):
+            return True
+        if m.get("reasoning_content") and _contains_legacy_tokens(str(m["reasoning_content"])):
+            return True
+    return False
+
+
+def _sanitize_text_for_gemma4(text: str) -> str:
+    return text.replace("<|endoftext|>", "").strip()
+
+
+def _fetch_hf_rows(dataset: str, config: str, split: str, max_rows: int, offset: int = 0) -> List[Dict[str, Any]]:
+    """Fetch rows from Hugging Face Datasets Server (`length <= 100` per request) using stdlib only."""
+    collected: List[Dict[str, Any]] = []
+    cur_offset = offset
+    while len(collected) < max_rows:
+        batch_len = min(100, max_rows - len(collected))
+        q = urllib.parse.urlencode(
+            {"dataset": dataset, "config": config, "split": split, "offset": cur_offset, "length": batch_len}
+        )
+        url = f"https://datasets-server.huggingface.co/rows?{q}"
+        req = urllib.request.Request(url, headers={"User-Agent": "gemma4-8gb-zbr-corpus/1.0"})
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            payload = json.loads(resp.read().decode("utf-8"))
+        rows = payload.get("rows") or []
+        if not rows:
+            break
+        for item in rows:
+            row = item.get("row")
+            if isinstance(row, dict):
+                collected.append(row)
+        if len(rows) < batch_len:
+            break
+        cur_offset += len(rows)
+    return collected
+
+
+def parse_glaive_tool_sample(system_text: str, chat_text: str) -> Optional[ConversationSample]:
+    """
+    Parse a `glaiveai/glaive-function-calling-v2` row into a native multi-turn
+    `ConversationSample` suitable for Gemma 4 `<|tool>declaration:...`, `<|tool_call>call:...`,
+    and `<|tool_response>response:...` rendering. Returns None on refusal/malformed rows.
+    """
+    marker = "Use them if required -"
+    m_idx = system_text.find(marker)
+    if m_idx == -1:
+        return None
+    raw_tools_blob = system_text[m_idx + len(marker) :].strip()
+    decoder = json.JSONDecoder()
+    tools: List[Dict[str, Any]] = []
+    pos = 0
+    while pos < len(raw_tools_blob):
+        while pos < len(raw_tools_blob) and raw_tools_blob[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= len(raw_tools_blob):
+            break
+        if raw_tools_blob[pos] != "{":
+            break
+        try:
+            obj, end_pos = decoder.raw_decode(raw_tools_blob, pos)
+        except json.JSONDecodeError:
+            break
+        pos = end_pos
+        if isinstance(obj, dict) and isinstance(obj.get("name"), str) and isinstance(obj.get("parameters"), dict):
+            tools.append({"type": "function", "function": obj})
+    if not tools or "<functioncall>" not in chat_text:
+        return None
+
+    # Split chat transcript on role markers
+    role_re = re.compile(r"(?:^|\n)(USER|ASSISTANT|FUNCTION RESPONSE):\s*")
+    matches = list(role_re.finditer(chat_text))
+    if not matches:
+        return None
+
+    messages: List[Dict[str, Any]] = [
+        {"role": "system", "content": "You are a helpful assistant with access to tools."}
+    ]
+    last_fn_name = tools[0]["function"]["name"]
+    call_counter = 0
+    saw_tool_call = False
+    saw_tool_resp = False
+
+    for i, m in enumerate(matches):
+        role = m.group(1)
+        start = m.end()
+        end = matches[i + 1].start() if i + 1 < len(matches) else len(chat_text)
+        body = _sanitize_text_for_gemma4(chat_text[start:end])
+        if not body:
+            continue
+        if role == "USER":
+            if len(messages) >= 7:
+                break
+            messages.append({"role": "user", "content": body})
+        elif role == "ASSISTANT":
+            if "<functioncall>" in body:
+                fc_idx = body.find("<functioncall>")
+                fc_blob = body[fc_idx + len("<functioncall>") :].strip()
+                if not fc_blob.startswith("{"):
+                    return None
+                fc_obj = None
+                try:
+                    fc_obj, _ = decoder.raw_decode(fc_blob, 0)
+                except json.JSONDecodeError:
+                    # Glaive v2 wraps JSON arguments in single quotes:
+                    # {"name": "fn", "arguments": '{"k": "v"}'}
+                    m_fc = re.match(
+                        r'^\{\s*"name"\s*:\s*"([^"]+)"\s*,\s*"arguments"\s*:\s*\'(.*?)\'\s*\}',
+                        fc_blob,
+                        re.DOTALL,
+                    )
+                    if m_fc:
+                        try:
+                            fc_obj = {"name": m_fc.group(1), "arguments": json.loads(m_fc.group(2))}
+                        except json.JSONDecodeError:
+                            return None
+                    else:
+                        return None
+                if not isinstance(fc_obj, dict):
+                    return None
+                fname = fc_obj.get("name")
+                fargs = fc_obj.get("arguments", {})
+                if not isinstance(fname, str) or not fname:
+                    return None
+                if isinstance(fargs, str):
+                    try:
+                        fargs = json.loads(fargs)
+                    except json.JSONDecodeError:
+                        return None
+                if not isinstance(fargs, dict):
+                    return None
+                call_counter += 1
+                last_fn_name = fname
+                saw_tool_call = True
+                messages.append(
+                    {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [
+                            {
+                                "id": f"call_{call_counter:03d}",
+                                "type": "function",
+                                "function": {"name": fname, "arguments": fargs},
+                            }
+                        ],
+                    }
+                )
+            else:
+                if _REFUSAL_FILTER_RE.search(body):
+                    return None
+                messages.append({"role": "assistant", "content": body})
+        elif role == "FUNCTION RESPONSE":
+            try:
+                parsed_resp = json.loads(body)
+            except json.JSONDecodeError:
+                parsed_resp = body
+            saw_tool_resp = True
+            messages.append(
+                {
+                    "role": "tool",
+                    "tool_call_id": f"call_{max(1, call_counter):03d}",
+                    "name": last_fn_name,
+                    "content": parsed_resp,
+                }
+            )
+
+    if not (saw_tool_call and saw_tool_resp):
+        return None
+    if not any(m["role"] == "user" for m in messages):
+        return None
+    if messages[-1]["role"] != "assistant":
+        return None
+    sample = ConversationSample(pillar="tool_code", messages=messages, tools=tools, enable_thinking=False)
+    if _sample_contains_legacy_tokens(sample):
+        return None
+    return sample
+
+
+def parse_gsm8k_cot_sample(question: str, answer: str) -> Optional[ConversationSample]:
+    """Parse an `openai/gsm8k` row into a Gemma 4 thinking-ON sample (`<|channel>thought...<channel|>`)."""
+    q = _sanitize_text_for_gemma4(question or "")
+    a = _sanitize_text_for_gemma4(answer or "")
+    if not q or "\n#### " not in a:
+        return None
+    thought_raw, final_raw = a.rsplit("\n#### ", 1)
+    thought = re.sub(r"<<[^>]*>>", "", thought_raw).strip()
+    final = final_raw.strip()
+    if not thought or not final:
+        return None
+    sample = ConversationSample(
+        pillar="bounded_cot",
+        enable_thinking=True,
+        messages=[
+            {"role": "system", "content": "Think concisely inside the thought channel, then provide only the final answer."},
+            {"role": "user", "content": q},
+            {"role": "assistant", "reasoning_content": thought, "content": f"The answer is **{final}**."},
+        ],
+    )
+    if _sample_contains_legacy_tokens(sample):
+        return None
+    return sample
+
+
+def fetch_hf_4pillar_samples(samples_per_pillar: int = 120) -> Tuple[List[ConversationSample], Dict[str, Any]]:
+    """
+    Fetch real multi-domain conversations from ungated public Hugging Face datasets
+    via Datasets Server API. Gracefully falls back with warnings if network is unavailable.
+    """
+    out: List[ConversationSample] = []
+    source_counts: Dict[str, int] = {}
+
+    # 1. Pillar A (`ja_logic`): kunishou/databricks-dolly-15k-ja
+    ja_count = 0
+    try:
+        rows = _fetch_hf_rows("kunishou/databricks-dolly-15k-ja", "default", "train", max_rows=samples_per_pillar * 2)
+        for row in rows:
+            if ja_count >= samples_per_pillar:
+                break
+            inst = _sanitize_text_for_gemma4(str(row.get("instruction") or ""))
+            inp = _sanitize_text_for_gemma4(str(row.get("input") or ""))
+            ans = _sanitize_text_for_gemma4(str(row.get("output") or ""))
+            if not inst or len(ans) < 30 or len(ans) > 2000:
+                continue
+            user_msg = f"{inst}\n\n{inp}" if inp else inst
+            s = ConversationSample(
+                pillar="ja_logic",
+                enable_thinking=False,
+                messages=[
+                    {"role": "system", "content": "あなたは正確で簡潔な日本語で回答するアシスタントです。"},
+                    {"role": "user", "content": user_msg},
+                    {"role": "assistant", "content": ans},
+                ],
+            )
+            if _sample_contains_legacy_tokens(s) or _REFUSAL_FILTER_RE.search(ans):
+                continue
+            out.append(s)
+            ja_count += 1
+    except Exception as e:
+        print(f"[WARN] HF fetch failed for kunishou/databricks-dolly-15k-ja: {e}")
+    source_counts["kunishou/databricks-dolly-15k-ja"] = ja_count
+
+    # 2a. Pillar B (`tool_code`, 60%): iamtarun/python_code_instructions_18k_alpaca
+    code_target = max(1, int(round(samples_per_pillar * 0.60)))
+    code_count = 0
+    try:
+        rows = _fetch_hf_rows("iamtarun/python_code_instructions_18k_alpaca", "default", "train", max_rows=code_target * 2)
+        for row in rows:
+            if code_count >= code_target:
+                break
+            inst = _sanitize_text_for_gemma4(str(row.get("instruction") or ""))
+            inp = _sanitize_text_for_gemma4(str(row.get("input") or ""))
+            ans = _sanitize_text_for_gemma4(str(row.get("output") or ""))
+            if not inst or len(ans) < 25 or len(ans) > 2400:
+                continue
+            user_msg = f"{inst}\n\nInput:\n{inp}" if inp else inst
+            s = ConversationSample(
+                pillar="tool_code",
+                enable_thinking=False,
+                messages=[
+                    {"role": "system", "content": "You are an expert Python engineer. Provide clean, working code."},
+                    {"role": "user", "content": user_msg},
+                    {"role": "assistant", "content": ans},
+                ],
+            )
+            if _sample_contains_legacy_tokens(s):
+                continue
+            out.append(s)
+            code_count += 1
+    except Exception as e:
+        print(f"[WARN] HF fetch failed for iamtarun/python_code_instructions_18k_alpaca: {e}")
+    source_counts["iamtarun/python_code_instructions_18k_alpaca"] = code_count
+
+    # 2b. Pillar B (`tool_code`, 40%): glaiveai/glaive-function-calling-v2
+    tool_target = max(1, samples_per_pillar - code_target)
+    tool_count = 0
+    try:
+        rows = _fetch_hf_rows("glaiveai/glaive-function-calling-v2", "default", "train", max_rows=tool_target * 5)
+        for row in rows:
+            if tool_count >= tool_target:
+                break
+            s = parse_glaive_tool_sample(str(row.get("system") or ""), str(row.get("chat") or ""))
+            if s is not None:
+                out.append(s)
+                tool_count += 1
+    except Exception as e:
+        print(f"[WARN] HF fetch failed for glaiveai/glaive-function-calling-v2: {e}")
+    source_counts["glaiveai/glaive-function-calling-v2"] = tool_count
+
+    # 3. Pillar C (`bounded_cot`): openai/gsm8k
+    cot_count = 0
+    try:
+        rows = _fetch_hf_rows("openai/gsm8k", "main", "train", max_rows=samples_per_pillar * 2)
+        for row in rows:
+            if cot_count >= samples_per_pillar:
+                break
+            s = parse_gsm8k_cot_sample(str(row.get("question") or ""), str(row.get("answer") or ""))
+            if s is not None:
+                out.append(s)
+                cot_count += 1
+    except Exception as e:
+        print(f"[WARN] HF fetch failed for openai/gsm8k: {e}")
+    source_counts["openai/gsm8k"] = cot_count
+
+    # 4. Pillar D (`direct_compliance`): HuggingFaceH4/ultrachat_200k
+    comp_count = 0
+    try:
+        rows = _fetch_hf_rows("HuggingFaceH4/ultrachat_200k", "default", "train_sft", max_rows=samples_per_pillar * 2)
+        for row in rows:
+            if comp_count >= samples_per_pillar:
+                break
+            raw_msgs = row.get("messages")
+            if not isinstance(raw_msgs, list) or len(raw_msgs) < 2:
+                continue
+            msgs: List[Dict[str, Any]] = []
+            valid = True
+            for rm in raw_msgs[:4]:
+                role = rm.get("role")
+                content = _sanitize_text_for_gemma4(str(rm.get("content") or ""))
+                if role not in ("user", "assistant") or not content or len(content) > 1800:
+                    valid = False
+                    break
+                if role == "assistant" and _REFUSAL_FILTER_RE.search(content):
+                    valid = False
+                    break
+                if _contains_legacy_tokens(content):
+                    valid = False
+                    break
+                if msgs and msgs[-1]["role"] == role:
+                    valid = False
+                    break
+                msgs.append({"role": role, "content": content})
+            if not valid or len(msgs) < 2 or msgs[0]["role"] != "user" or msgs[-1]["role"] != "assistant":
+                continue
+            if len(msgs[1]["content"]) < 40:
+                continue
+            out.append(ConversationSample(pillar="direct_compliance", messages=msgs, enable_thinking=False))
+            comp_count += 1
+    except Exception as e:
+        print(f"[WARN] HF fetch failed for HuggingFaceH4/ultrachat_200k: {e}")
+    source_counts["HuggingFaceH4/ultrachat_200k"] = comp_count
+
+    return out, source_counts
+
+
 def load_external_jsonl(path: Optional[Path], pillar: str) -> List[ConversationSample]:
     """Load external JSONL conversations: each line has `messages`, optional `tools` / `enable_thinking`."""
     if path is None:
@@ -716,7 +1084,7 @@ def sha256_norm(sample: ConversationSample) -> str:
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-def _char_ngrams(sample: ConversationSample, n: int = 5) -> Set[str]:
+def _char_ngrams(sample: ConversationSample, n: int = 5) -> Set[int]:
     text_parts = []
     for m in sample.messages:
         if m["role"] == "system":
@@ -728,15 +1096,15 @@ def _char_ngrams(sample: ConversationSample, n: int = 5) -> Set[str]:
             text_parts.append(json.dumps(m["tool_calls"], sort_keys=True, ensure_ascii=False))
     norm = re.sub(r"\s+", " ", " ".join(text_parts)).strip()
     if len(norm) <= n:
-        return {norm}
-    return {norm[i : i + n] for i in range(len(norm) - n + 1)}
+        return {zlib.crc32(norm.encode("utf-8"))}
+    return {zlib.crc32(norm[i : i + n].encode("utf-8")) for i in range(len(norm) - n + 1)}
 
 
-def _jaccard(a: Set[str], b: Set[str]) -> float:
+def _jaccard(a: Set[int], b: Set[int]) -> float:
     if not a and not b:
         return 1.0
     inter = len(a & b)
-    union = len(a | b)
+    union = len(a) + len(b) - inter
     return inter / max(1, union)
 
 
@@ -759,15 +1127,27 @@ def deduplicate_and_split_3way(
     """
     rng = random.Random(seed)
     seen_hashes: Set[str] = set()
-    kept_shingles: List[Set[str]] = []
-    by_pillar: Dict[str, List[Tuple[ConversationSample, Set[str]]]] = {k: [] for k in PILLAR_WEIGHTS}
+    kept_shingles: List[Set[int]] = []
+    by_pillar: Dict[str, List[Tuple[ConversationSample, Set[int]]]] = {k: [] for k in PILLAR_WEIGHTS}
 
     for s in samples:
+        if _sample_contains_legacy_tokens(s):
+            continue
         h = sha256_norm(s)
         if h in seen_hashes:
             continue
         sh = _char_ngrams(s, n=5)
-        if any(_jaccard(sh, prev) >= max_cross_jaccard for prev in kept_shingles):
+        len_sh = len(sh)
+        is_dup = False
+        for prev in kept_shingles:
+            len_p = len(prev)
+            lo, hi = (len_sh, len_p) if len_sh <= len_p else (len_p, len_sh)
+            if lo < max_cross_jaccard * hi:
+                continue
+            if _jaccard(sh, prev) >= max_cross_jaccard:
+                is_dup = True
+                break
+        if is_dup:
             continue
         seen_hashes.add(h)
         kept_shingles.append(sh)
@@ -776,9 +1156,9 @@ def deduplicate_and_split_3way(
     calib: Dict[str, List[ConversationSample]] = {}
     val_gate: Dict[str, List[ConversationSample]] = {}
     holdout: Dict[str, List[ConversationSample]] = {}
-    calib_sh: List[Set[str]] = []
-    val_sh: List[Set[str]] = []
-    hold_sh: List[Set[str]] = []
+    calib_sh: List[Set[int]] = []
+    val_sh: List[Set[int]] = []
+    hold_sh: List[Set[int]] = []
 
     for pillar, items in by_pillar.items():
         rng.shuffle(items)
@@ -803,7 +1183,12 @@ def deduplicate_and_split_3way(
     max_observed_jaccard = 0.0
     for a_group, b_group in ((calib_sh, hold_sh), (calib_sh, val_sh), (val_sh, hold_sh)):
         for sa in a_group:
+            len_a = len(sa)
             for sb in b_group:
+                len_b = len(sb)
+                lo, hi = (len_a, len_b) if len_a <= len_b else (len_b, len_a)
+                if lo <= max_observed_jaccard * hi:
+                    continue
                 j = _jaccard(sa, sb)
                 if j > max_observed_jaccard:
                     max_observed_jaccard = j
@@ -825,7 +1210,7 @@ def assemble_stratified_corpus(
     seed: int,
     allow_cycle: bool,
     hf_tokenizer=None,
-) -> Tuple[str, Dict[str, int]]:
+) -> Tuple[str, Dict[str, int], List[str]]:
     rng = random.Random(seed)
     rendered_pools: Dict[str, List[Tuple[str, int]]] = {}
     for pillar, items in by_pillar.items():
@@ -837,6 +1222,7 @@ def assemble_stratified_corpus(
 
     cursors = {p: 0 for p in PILLAR_WEIGHTS}
     pillar_tok_counts = {p: 0 for p in PILLAR_WEIGHTS}
+    cycled_pillars: Set[str] = set()
     chunks_out: List[str] = []
     total_toks = 0
 
@@ -858,6 +1244,7 @@ def assemble_stratified_corpus(
                 pool = rendered_pools[best_pillar]
                 idx = cursors[best_pillar]
             else:
+                cycled_pillars.add(best_pillar)
                 rng.shuffle(pool)
                 cursors[best_pillar] = 0
                 idx = 0
@@ -874,18 +1261,18 @@ def assemble_stratified_corpus(
         pad_needed = ctx_size - rem
         chunks_out.append((pad_tok * pad_needed) + "\n")
 
-    return "".join(chunks_out), pillar_tok_counts
+    return "".join(chunks_out), pillar_tok_counts, sorted(cycled_pillars)
 
 
 def run_self_test() -> None:
-    """Verify Gemma 4 canonical protocol tokens and 3-way leak-free Jaccard separation."""
+    """Offline self-test verifying Gemma 4 protocol, HF parsers, legacy filtering, and 3-way Jaccard separation."""
     samples = _builtin_seed_bank()
     cal, val, hold, max_j = deduplicate_and_split_3way(
         samples, val_ratio=0.18, holdout_ratio=0.20, seed=42, max_cross_jaccard=0.65
     )
     assert max_j < 0.65, f"Near-duplicate leak across splits: max_jaccard={max_j}"
 
-    g4_text, _ = assemble_stratified_corpus(
+    g4_text, _, _ = assemble_stratified_corpus(
         cal, target_tokens=8192, ctx_size=2048, template_family="gemma4", seed=42, allow_cycle=True
     )
     # Must contain canonical Gemma 4 tokens and ZERO legacy Qwen/Gemma-2 tags
@@ -904,14 +1291,53 @@ def run_self_test() -> None:
     ]:
         assert required_tok in g4_text, f"Missing Gemma 4 canonical token: {required_tok}"
 
-    for forbidden_tok in ["<|im_end|>", "<|im_start|>", "<start_of_turn>", "<end_of_turn>", "</think>"]:
+    for forbidden_tok in FORBIDDEN_LEGACY_TOKENS:
         assert forbidden_tok not in g4_text, f"Legacy non-Gemma4 token leaked into gemma4 corpus: {forbidden_tok}"
+
+    # Verify offline Glaive tool-calling parser -> Gemma 4 canonical format
+    glaive_sys = (
+        'SYSTEM: You are a helpful assistant with access to the following functions. Use them if required -\n'
+        '{"name": "get_weather", "description": "Get city weather", "parameters": {"type": "object", '
+        '"properties": {"city": {"type": "string", "description": "City name"}}, "required": ["city"]}}'
+    )
+    glaive_chat = (
+        'USER: What is the weather in Tokyo?\n\n'
+        'ASSISTANT: <functioncall> {"name": "get_weather", "arguments": \'{"city": "Tokyo"}\'} <|endoftext|>\n\n'
+        'FUNCTION RESPONSE: {"temp_c": 18, "condition": "clear"}\n\n'
+        'ASSISTANT: It is currently 18°C and clear in Tokyo. <|endoftext|>'
+    )
+    gs = parse_glaive_tool_sample(glaive_sys, glaive_chat)
+    assert gs is not None and gs.pillar == "tool_code"
+    gs_rendered = render_gemma4_canonical(gs)
+    assert '<|tool>declaration:get_weather{' in gs_rendered
+    assert '<|tool_call>call:get_weather{city:<|"|>Tokyo<|"|>}<tool_call|>' in gs_rendered
+    assert '<|tool_response>response:get_weather{condition:<|"|>clear<|"|>,temp_c:18}<tool_response|>' in gs_rendered
+    assert not _contains_legacy_tokens(gs_rendered)
+
+    # Verify offline GSM8K CoT parser -> Gemma 4 thinking-ON format
+    gsm = parse_gsm8k_cot_sample(
+        "A box has 12 apples and 3 are removed. How many remain?",
+        "Initially there are 12 apples. 12-3=<<12-3=9>>9 remain.\n#### 9",
+    )
+    assert gsm is not None and gsm.enable_thinking is True
+    gsm_rendered = render_gemma4_canonical(gsm)
+    assert "<|think|>\n" in gsm_rendered and "<|channel>thought\n" in gsm_rendered and "<channel|>" in gsm_rendered
+    assert "<<" not in gsm_rendered and ">>" not in gsm_rendered
+
+    # Verify legacy token filter drops contaminated samples during dedup
+    bad_sample = ConversationSample(
+        pillar="ja_logic",
+        messages=[{"role": "user", "content": "hi"}, {"role": "assistant", "content": "hello<|im_end|>"}],
+    )
+    cal2, _, _, _ = deduplicate_and_split_3way([bad_sample, *samples], 0.18, 0.20, 42)
+    assert all(not _sample_contains_legacy_tokens(x) for xs in cal2.values() for x in xs)
 
     print(
         json.dumps(
             {
                 "self_test": "PASSED",
                 "gemma4_protocol_verified": True,
+                "hf_parsers_offline_verified": True,
                 "unique_calib": sum(len(v) for v in cal.values()),
                 "unique_val_gate": sum(len(v) for v in val.values()),
                 "unique_eval_holdout": sum(len(v) for v in hold.values()),
@@ -944,6 +1370,18 @@ def main() -> None:
     parser.add_argument("--tool-jsonl", type=Path, default=None)
     parser.add_argument("--cot-jsonl", type=Path, default=None)
     parser.add_argument("--compliance-jsonl", type=Path, default=None)
+    parser.add_argument(
+        "--use-hf-datasets",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Fetch real multi-hundred-sample conversations from ungated HF Datasets Server API (default: True)",
+    )
+    parser.add_argument(
+        "--hf-samples-per-pillar",
+        type=int,
+        default=120,
+        help="Target number of real HF conversations fetched per pillar",
+    )
     parser.add_argument("--allow-cycle", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
     args = parser.parse_args()
@@ -958,6 +1396,11 @@ def main() -> None:
         hf_tok = AutoTokenizer.from_pretrained(args.hf_tokenizer, trust_remote_code=True)
 
     all_samples = _builtin_seed_bank()
+    dataset_sources: Dict[str, int] = {"builtin_seed_bank": len(all_samples)}
+    if args.use_hf_datasets and args.hf_samples_per_pillar > 0:
+        hf_samples, hf_counts = fetch_hf_4pillar_samples(samples_per_pillar=args.hf_samples_per_pillar)
+        all_samples.extend(hf_samples)
+        dataset_sources.update(hf_counts)
     all_samples.extend(load_external_jsonl(args.ja_jsonl, "ja_logic"))
     all_samples.extend(load_external_jsonl(args.tool_jsonl, "tool_code"))
     all_samples.extend(load_external_jsonl(args.cot_jsonl, "bounded_cot"))
@@ -973,13 +1416,13 @@ def main() -> None:
     assert cal_h.isdisjoint(val_h) and cal_h.isdisjoint(hold_h) and val_h.isdisjoint(hold_h)
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    calib_text, calib_stats = assemble_stratified_corpus(
+    calib_text, calib_stats, cal_cycled = assemble_stratified_corpus(
         calib_split, args.target_tokens, args.ctx_size, args.template, args.seed, args.allow_cycle, hf_tok
     )
-    val_text, val_stats = assemble_stratified_corpus(
+    val_text, val_stats, val_cycled = assemble_stratified_corpus(
         val_split, args.val_tokens, args.ctx_size, args.template, args.seed + 1, args.allow_cycle, hf_tok
     )
-    hold_text, hold_stats = assemble_stratified_corpus(
+    hold_text, hold_stats, hold_cycled = assemble_stratified_corpus(
         holdout_split, args.holdout_tokens, args.ctx_size, args.template, args.seed + 2, args.allow_cycle, hf_tok
     )
 
@@ -1000,6 +1443,12 @@ def main() -> None:
         "probed_leading_tokens": args.ctx_size * args.probe_chunks,
         "zero_sha256_overlap_verified": True,
         "max_cross_split_5gram_jaccard": round(max_jaccard, 4),
+        "dataset_sources": dataset_sources,
+        "cycled_pillars": {
+            "calibration": cal_cycled,
+            "val_gate": val_cycled,
+            "eval_holdout": hold_cycled,
+        },
         "unique_conversations": {
             "calibration": len(cal_h),
             "val_gate": len(val_h),

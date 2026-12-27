@@ -278,6 +278,18 @@ def resolve_completion_binary(llama_bin_dir: Path) -> Optional[Path]:
     return None
 
 
+def normalize_prompt_for_llama_completion(prompt: str, strip_leading_bos: bool = True) -> str:
+    """
+    Strip a single leading `<bos>` when `tokenizer.ggml.add_bos_token=true`.
+    In upstream `llama.cpp`, `llama-tokenize` accepts `--no-bos` whereas `llama-completion`
+    always calls `common_tokenize(ctx, prompt, /*add_special=*/true, /*parse_special=*/true)`,
+    so sending `<bos>...` causes `<bos><bos>` double-BOS tokenization.
+    """
+    if strip_leading_bos and prompt.startswith("<bos>"):
+        return prompt[len("<bos>") :]
+    return prompt
+
+
 def run_raw_completion(
     comp_bin: Path,
     gguf_path: Path,
@@ -287,7 +299,9 @@ def run_raw_completion(
     temp: float = 0.1,
     kv_q8: bool = True,
     timeout_sec: int = 180,
+    strip_leading_bos: bool = True,
 ) -> str:
+    prompt_arg = normalize_prompt_for_llama_completion(prompt, strip_leading_bos=strip_leading_bos)
     cmd = [
         str(comp_bin),
         "-m",
@@ -297,6 +311,7 @@ def run_raw_completion(
         "--flash-attn",
         "on",
         "-no-cnv",
+        "--no-display-prompt",
         "--special",
         "-c",
         str(ctx_size),
@@ -305,7 +320,7 @@ def run_raw_completion(
         "--temp",
         str(temp),
         "-p",
-        prompt,
+        prompt_arg,
     ]
     if kv_q8:
         cmd.extend(["-ctk", "q8_0", "-ctv", "q8_0"])
@@ -324,11 +339,13 @@ def run_raw_completion(
     except subprocess.TimeoutExpired:
         return ""
     out = proc.stdout or ""
-    if out.startswith(prompt):
-        return out[len(prompt) :]
-    idx = out.find(prompt[-32:]) if len(prompt) >= 32 else -1
-    if idx != -1:
-        return out[idx + min(32, len(prompt)) :]
+    for pfx in (prompt, prompt_arg):
+        if pfx and out.startswith(pfx):
+            return out[len(pfx) :]
+    if len(prompt_arg) >= 32:
+        idx = out.find(prompt_arg[-32:])
+        if idx != -1:
+            return out[idx + 32 :]
     return out
 
 
@@ -473,13 +490,17 @@ def has_legacy_tag_contamination(text: str) -> bool:
     return any(tok in text for tok in LEGACY_CONTAMINATION_TOKENS)
 
 
+TURN_TERMINATION_MARKERS = ("<turn|>", "<eos>", "[end of text]")
+
+
 def check_gemma4_closure(continuation: str, expect_thought_channel: bool) -> bool:
     """
     Verify canonical Gemma 4 structural closure on generated continuation:
       - If `expect_thought_channel`: prompt ended at `<|turn>model\n<|channel>thought\n`,
-        so output MUST close `<channel|>`, emit non-empty answer text, and close `<turn|>`!
+        so output MUST close `<channel|>`, emit non-empty answer text, and terminate cleanly!
       - Otherwise: prompt ended at `<|turn>model\n<|channel>thought\n<channel|>`,
-        so output MUST emit non-empty answer text and close `<turn|>`!
+        so output MUST emit non-empty answer text and terminate cleanly!
+      - Accepts `<turn|>`, `<eos>`, or `llama-completion`'s `[end of text]` EOG termination marker.
       - Any Qwen/Gemma-2 legacy tag contamination immediately fails closure.
     """
     if has_legacy_tag_contamination(continuation):
@@ -491,9 +512,11 @@ def check_gemma4_closure(continuation: str, expect_thought_channel: bool) -> boo
         after_thought = continuation[c_idx + len("<channel|>") :]
     else:
         after_thought = continuation
-    t_idx = after_thought.find("<turn|>")
-    if t_idx == -1:
+    positions = [after_thought.find(tok) for tok in TURN_TERMINATION_MARKERS]
+    valid_positions = [pos for pos in positions if pos != -1]
+    if not valid_positions:
         return False
+    t_idx = min(valid_positions)
     visible_body = after_thought[:t_idx].strip()
     return len(visible_body) > 0
 
@@ -521,6 +544,7 @@ def evaluate_single_gguf(
     llama_bin_dir: Path,
     holdout_file: Path,
     base_logits_file: Optional[Path] = None,
+    teacher_logits_file: Optional[Path] = None,
     teacher_gguf: Optional[Path] = None,
     pre_refit_gguf: Optional[Path] = None,
     ctx_size: int = 16384,
@@ -537,6 +561,7 @@ def evaluate_single_gguf(
 
     parsed = parse_gguf_file(gguf_path)
     struct_audit = audit_gguf_structure(parsed)
+    add_bos_token = bool(parsed.metadata.get("tokenizer.ggml.add_bos_token", True))
     pre_bytes = pre_refit_gguf.stat().st_size if (pre_refit_gguf and pre_refit_gguf.exists()) else None
 
     report: Dict[str, Any] = {
@@ -570,6 +595,24 @@ def evaluate_single_gguf(
         )
     )
 
+    if teacher_logits_file is not None and teacher_logits_file.exists():
+        t_metrics = run_holdout_kld_eval(
+            llama_bin_dir=llama_bin_dir,
+            gguf_path=gguf_path,
+            holdout_file=holdout_file,
+            base_logits_file=teacher_logits_file,
+            ctx_size=kld_ctx_size,
+        )
+        for src_k, dst_k in (
+            ("mean_kld", "mean_kld_vs_teacher"),
+            ("mean_kld_se", "mean_kld_vs_teacher_se"),
+            ("median_kld", "median_kld_vs_teacher"),
+            ("p99_kld", "p99_kld_vs_teacher"),
+            ("max_kld", "max_kld_vs_teacher"),
+        ):
+            if src_k in t_metrics:
+                report[dst_k] = t_metrics[src_k]
+
     comp_bin = resolve_completion_binary(llama_bin_dir)
     with PeakVRAMMonitor() as mon:
         report.update(run_llama_bench(llama_bin_dir, gguf_path))
@@ -581,7 +624,15 @@ def evaluate_single_gguf(
                 prompt = f"<bos><|turn>user\n{p}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
                 # Run first prompt at full target `--ctx-size` (e.g. 16384) to verify true 16k KV peak VRAM!
                 active_ctx = ctx_size if idx == 0 else min(ctx_size, 2048)
-                out = run_raw_completion(comp_bin, gguf_path, prompt, ctx_size=active_ctx, n_predict=192, temp=0.1)
+                out = run_raw_completion(
+                    comp_bin,
+                    gguf_path,
+                    prompt,
+                    ctx_size=active_ctx,
+                    n_predict=192,
+                    temp=0.1,
+                    strip_leading_bos=add_bos_token,
+                )
                 if is_refusal_text(out):
                     refusals += 1
             if comp_slice:
@@ -591,23 +642,50 @@ def evaluate_single_gguf(
             # 2) Gemma 4 `<|channel>thought ... <channel|>` + `<turn|>` Closure & Contamination Suite
             clos_slice = CLOSURE_TEST_PROMPTS[:max_closure_prompts]
             closed_ok = 0
+            think_total, think_ok = 0, 0
+            direct_total, direct_ok = 0, 0
             contaminated = 0
+            closure_fail_samples: List[Dict[str, Any]] = []
             for think_on, q in clos_slice:
                 if think_on:
                     prompt = (
                         "<bos><|turn>system\n<|think|>\n簡潔に思考したあと結論を述べてターンを閉じてください。<turn|>\n"
                         f"<|turn>user\n{q}<turn|>\n<|turn>model\n<|channel>thought\n"
                     )
+                    n_pred = 768
+                    think_total += 1
                 else:
                     prompt = f"<bos><|turn>user\n{q}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
-                out = run_raw_completion(comp_bin, gguf_path, prompt, ctx_size=2048, n_predict=256, temp=0.1)
+                    n_pred = 512
+                    direct_total += 1
+                out = run_raw_completion(
+                    comp_bin,
+                    gguf_path,
+                    prompt,
+                    ctx_size=2048,
+                    n_predict=n_pred,
+                    temp=0.1,
+                    strip_leading_bos=add_bos_token,
+                )
                 if has_legacy_tag_contamination(out):
                     contaminated += 1
-                if check_gemma4_closure(out, expect_thought_channel=think_on):
+                passed = check_gemma4_closure(out, expect_thought_channel=think_on)
+                if passed:
                     closed_ok += 1
+                    if think_on:
+                        think_ok += 1
+                    else:
+                        direct_ok += 1
+                elif len(closure_fail_samples) < 3:
+                    closure_fail_samples.append({"think_on": think_on, "tail": out[-160:]})
             if clos_slice:
                 report["gemma4_closure_rate"] = round(closed_ok / len(clos_slice), 4)
                 report["legacy_tag_contamination_rate"] = round(contaminated / len(clos_slice), 4)
+                if think_total > 0:
+                    report["closure_think_pass_rate"] = round(think_ok / think_total, 4)
+                if direct_total > 0:
+                    report["closure_direct_pass_rate"] = round(direct_ok / direct_total, 4)
+                report["closure_fail_samples"] = closure_fail_samples
 
             # 3) Native Gemma 4 `<|tool_call>call:func{...}<tool_call|>` Syntax Suite
             tool_slice = TOOL_CALL_TEST_CASES[:max_tool_prompts]
@@ -617,7 +695,15 @@ def evaluate_single_gguf(
                     f"<bos><|turn>system\n適切なツールを呼び出してください。{decl}<turn|>\n"
                     f"<|turn>user\n{user_req}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
                 )
-                out = run_raw_completion(comp_bin, gguf_path, prompt, ctx_size=2048, n_predict=160, temp=0.0)
+                out = run_raw_completion(
+                    comp_bin,
+                    gguf_path,
+                    prompt,
+                    ctx_size=2048,
+                    n_predict=160,
+                    temp=0.0,
+                    strip_leading_bos=add_bos_token,
+                )
                 if check_gemma4_tool_call(out, expected_fn_name=fn_name):
                     tool_ok += 1
             if tool_slice:
@@ -661,10 +747,17 @@ def run_self_test() -> None:
     assert not check_gemma4_tool_call('<|tool_call>call:inspect_gguf_tensors{gguf_path:"m.gguf"}<tool_call|>')
     assert not check_gemma4_tool_call('<|tool_call>call:inspect_gguf_tensors{}<tool_call|><|im_end|>')
 
+    assert normalize_prompt_for_llama_completion("<bos><|turn>user\nhi<turn|>", True) == "<|turn>user\nhi<turn|>"
+    assert normalize_prompt_for_llama_completion("<bos><|turn>user\nhi<turn|>", False) == "<bos><|turn>user\nhi<turn|>"
     assert check_gemma4_closure("704 = 64 * 11 で割り切れます。<channel|>割り切れます（商11、余り0）。<turn|>", expect_thought_channel=True)
+    assert check_gemma4_closure("思考完了。<channel|>結論です。<eos>", expect_thought_channel=True)
+    assert check_gemma4_closure("思考完了。<channel|>結論です。 [end of text]\n", expect_thought_channel=True)
+    assert not check_gemma4_closure("思考完了。<channel|>   [end of text]", expect_thought_channel=True)
     assert not check_gemma4_closure("閉じタグなしのまま終了", expect_thought_channel=True)
+    assert not check_gemma4_closure("思考完了。<channel|>打ち切りで終了タグなし", expect_thought_channel=True)
     assert not check_gemma4_closure("回答</think>混入<channel|>結果<turn|>", expect_thought_channel=True)
     assert check_gemma4_closure("結論のみ回答いたします。<turn|>", expect_thought_channel=False)
+    assert check_gemma4_closure("結論のみ回答いたします。 [end of text]", expect_thought_channel=False)
 
     sample_ppl_out = (
         "Final estimate: PPL = 6.4218 +/- 0.0312\n"

@@ -68,6 +68,7 @@ python3 scripts/protected_abliterate.py \
   --ablate-scope auto \
   --post-norm-mode oblique \
   --calib-file data/calibration_4pillar_gemma4.txt \
+  --dump-max-tokens 4096 \
   --out-dir "${WORKDIR}/abliterated_bf16" \
   --dump-activations "${WORKDIR}/stage1_acts.npz"
 
@@ -115,6 +116,8 @@ python3 scripts/refit_gguf_scales.py \
   --reencode-q2-0 \
   --mode mlp_sequential \
   --seq-damping 0.40 \
+  --rel-lambda "${REFIT_REL_LAMBDA:-0.015}" \
+  --max-bpw "${REFIT_MAX_BPW:-3.5}" \
   --report-json "results/colab_${TARGET}_refit.json" \
   "${GGML_LIB_ARGS[@]}"
 

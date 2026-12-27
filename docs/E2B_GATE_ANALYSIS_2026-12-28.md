@@ -110,11 +110,11 @@
 
 いきなり `12B` / `26B` の重い本番ビルドに進まず、必ず以下の 3 ステップ順で進めること。
 
-### Step 1：ローカルコード修正（課金ゼロ・CPU 完結）
-- [ ] `scripts/run_eval_gates.py`: `--no-bos`（二重 `<bos>` 解消）＋ `check_gemma4_closure()` の `<turn|>` EOG 停止対応 ＋ 思考 ON 時 `n_predict >= 512` 拡大
-- [ ] `scripts/run_e2b_5cond_ablation.py`: `C3` / `C4` の量子化・Refit 判定を **教師 `C2_teacher_bf16` ロジット基準 KLD** に分離（対 `stock_bf16` KLD も参考併記）＋ 既存公開無検閲ベースライン条件 `X1` 追加対応
-- [ ] `scripts/protected_abliterate.py`: 対照プロンプトを 4 ペア → 32〜64 ペアに拡大、`tikhonov_rel` を `1e-4 → 1e-2`、`max_alpha` を `0.95 → 0.80〜0.85` に調整
-- [ ] `scripts/build_4pillar_corpus.py` & `scripts/refit_gguf_scales.py`: 26 会話循環を廃止して数百サンプル規模の実データ 3 分割コーパスへ拡張し、Stage 4 `rel_lambda` を `2e-3 → 1e-2〜2e-2`（および低ビット層優先）に調整
+### Step 1：ローカルコード修正（課金ゼロ・CPU 完結 — **完了**）
+- [x] `scripts/run_eval_gates.py`: 二重 `<bos>` 解消（`--no-bos` は本家 `llama.cpp` では `llama-tokenize` 専用のため、`add_bos_token=true` 時に先頭 `<bos>` を 1 つ除去＋`--no-display-prompt` を明示）＋ `check_gemma4_closure()` の `<turn|>` / `<eos>` / `[end of text]` EOG 停止対応 ＋ `n_predict` 拡大（思考 ON `768` / OFF `512`）
+- [x] `scripts/run_e2b_5cond_ablation.py`: `C3` / `C4` の量子化・Refit 判定を **教師 `C2_teacher_bf16` ロジット基準 KLD（`mean_kld_vs_teacher`）** に分離（対 `stock_bf16` KLD も参考併記）＋ 既存公開無検閲ベースライン条件 `X1`（`--baseline-hf-model`）追加対応
+- [x] `scripts/protected_abliterate.py`: 対照プロンプトを 4 ペア → **36 対称ペア（JA+EN、評価セットと重複 0）**・境界対話を 3 → **8** に拡大、`tikhonov_rel` を `1e-4 → 1e-2`、`max_alpha` を `0.95 → 0.85`、`--dump-max-tokens` を `2048 → 4096` に調整
+- [x] `scripts/build_4pillar_corpus.py` & `scripts/refit_gguf_scales.py` & `recipes/run_full_pipeline.sh`: 5 種の非ゲート HF データセットから **490 ユニーク会話（`304/88/98`、循環 0、`max_jaccard=0.6429`）** の実データ 3 分割コーパスへ拡張し、Stage 4 `rel_lambda` を `2e-3 → 0.015`、`--max-bpw 3.5`（低ビット層優先）へ調整
 
 ### Step 2：Colab `T4 ハイメモリ` で修正版 `E2B` 再ゲート（1 回で決着）
 - [ ] 修正版 `E2B` ゲートを実行し、`C2` closure `>= 0.95`・KLD 基準クリア・`C4` vs `C3`（対 `C2` 教師）Mean KLD 改善で **`GO`** を確認
