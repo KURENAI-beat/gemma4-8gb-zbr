@@ -37,10 +37,10 @@ Existing 2-bit K/IQ GGUFs of `Gemma-4-26B-A4B` stayed stuck at `>= 7.72–9.24 G
 
 This release uses three audited, stock-compatible fixes:
 
-1. **Standard `GGML_TYPE_Q2_0` (`64`-element block) + Signed-`d` `imatrix` ALS Rescue (fixes `llama.cpp` Issue #34834):**
-   `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with fast native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels and stable Ollama/LM Studio support. Upstream `quantize_row_q2_0_ref` sets `d = amax` (collapsing `79.46%` of Gaussian weights to zero and ignoring `imatrix`); our Pass 0 re-encodes every `Q2_0` block in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS, cutting C11 weight NMSE by **`-76.01%`** (`SQNR 2.90 -> 9.10 dB`) and `imatrix`-weighted NMSE by **`-79.91%`**.
+1. **Standard `GGML_TYPE_Q2_0` (`64`-element block) + Signed-`d` `imatrix` ALS (building on prior work by Myric):**
+   `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels (both source-verified for signed FP16 `d`). Upstream `quantize_row_q2_0_ref` uses `d = amax` (designed for ternary QAT models) and ignores `imatrix`; our Pass 0 re-encodes `Q2_0` blocks in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS (on iid Gaussian synthetic weights, cutting unweighted NMSE by `-76.01%` and `imatrix`-weighted NMSE by `-79.91%`; real-model holdout KLD is reported in the table below once measured).
 2. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
-   Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Symmetric gain projection (`orth(diag(g) R)`) injects `diag(g^2)` crosstalk into orthogonal `<|tool_call>` / `<|channel>thought` / Japanese syntax subspaces. Our oblique similarity projection keeps `S_prot` crosstalk at **`0.0082%`** ($2,570\times$ lower than symmetric projection in unit tests) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
+   Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Our oblique similarity projection reduces post-RMSNorm orthogonal `S_prot` crosstalk compared to symmetric gain projection (roughly ~5× lower post-RMSNorm in synthetic tests, with a ~2.8× weight-norm trade-off on small-`|g|` rows) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
 3. **Closed-Form `+0 Byte` In-Place Scale Refit (Stage 4):**
    Gradient-free FP64 Anchored Ridge (symmetric) and $2K \times 2K$ Non-Negative Anchored Ridge (`(d, dmin) >= 0` NNLS for affine K-quants) with drift-damped ($\beta = 0.40$) sublayer-sequential compensation, 3D MoE per-expert routing (`M_e >= 48` skip gate), and disjoint `fit/val` monotonicity gating.
 
@@ -165,11 +165,12 @@ Do **not** override the template with Qwen (`<|im_end|>`, `</think>`) or legacy 
 ## Prior Art & Acknowledgements
 
 This work builds directly upon and gratefully credits:
+- **Dense-Model PTQ `Q2_0` Encoder & `imatrix` Support:** **Myric** for prior `Q2_0` encoder improvement + `imatrix` integration on Nemotron-3.5-Lightning (measured PPL `12.65 -> 7.84`).
 - **Gemma 4 Post-Norm Abliteration Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) for identifying `post_attention_layernorm` gain interactions on Gemma 4.
 - **Null-Space / Control-Token Protected Projection:** AlphaEdit (Fang et al., ICLR 2025), Grimulkan (*Norm-Preserving Biprojected Abliteration*), Heretic (`p-e-w/heretic`), and `immiq` (`U_ctrl` control-token orthogonalization).
 - **Post-Quantization GGUF Scale Calibration & Asymmetric Drift:** `michaelw9999/advanced-gguf-quantizer` (Refined Scale Fit / RSF), `u/ZenZombie117` (`xyntetik-runner`), `nagisanzeninz` (`shq-opkl`), GPTAQ (Li et al., ICML 2025), OmniQuant (Shao et al., ICLR 2024), and ISTA-DASLab (`GSQ` / `RCO`).
 
-Our specific contributions are: (1) gradient-free closed-form Ridge / $2K \times 2K$ NNLS `+0 Byte` in-place GGUF scale refitting, (2) the signed-`d` 4-level `imatrix` ALS rescue encoder for upstream `llama.cpp`'s `Q2_0` zero-collapse bug (Issue #34834), (3) Tikhonov-regularized oblique similarity projection resolving symmetric post-RMSNorm crosstalk, and (4) packaging a standard, unmodified-runtime `< 6.75 GiB` `Gemma-4-26B-A4B` GGUF that stays 100% resident in 8GB VRAM.
+Our specific contributions are: (1) gradient-free closed-form Ridge / $2K \times 2K$ NNLS `+0 Byte` in-place GGUF scale refitting, (2) applying a signed-`d` 4-level `imatrix` ALS `Q2_0` encoder to Gemma-4-26B-A4B's `ne[0]=704` `ffn_down_exps`, (3) Tikhonov-regularized oblique similarity projection for Gemma 4 post-RMSNorm branches, and (4) packaging a standard, unmodified-runtime `< 6.75 GiB` `Gemma-4-26B-A4B` GGUF targeting 8GB VRAM residency.
 
 ## License & Responsible Use
 

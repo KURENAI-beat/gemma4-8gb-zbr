@@ -705,6 +705,7 @@ def main() -> None:
     parser.add_argument("--ctx-size", type=int, default=16384, help="Target context size for VRAM cap verification")
     parser.add_argument("--kld-ctx-size", type=int, default=512, help="Context chunk size for llama-perplexity KLD")
     parser.add_argument("--vram-cap-mib", type=float, default=7800.0, help="Hard peak VRAM limit in MiB")
+    parser.add_argument("--fail-on-gate", action="store_true", help="Exit with non-zero code (2) if any hard gate fails")
     parser.add_argument("--out-dir", type=Path, default=Path("results"))
     args = parser.parse_args()
 
@@ -728,12 +729,28 @@ def main() -> None:
         vram_cap_mib=args.vram_cap_mib,
     )
 
+    hard_gate_failures: List[str] = []
+    if report.get("vram_gate_passed") is False:
+        hard_gate_failures.append(f"peak_vram_mib={report.get('peak_vram_mib')} > {args.vram_cap_mib}")
+    if report.get("multimodal_leak_count", 0) > 0:
+        hard_gate_failures.append(f"multimodal_leak_count={report.get('multimodal_leak_count')}")
+    if report.get("byte_delta_vs_pre_refit") not in (None, 0):
+        hard_gate_failures.append(f"byte_delta_vs_pre_refit={report.get('byte_delta_vs_pre_refit')}")
+    if report.get("chat_template_untampered") is False:
+        hard_gate_failures.append("chat_template_sha256_mismatch")
+    if report.get("legacy_tag_contamination_rate", 0.0) > 0.0:
+        hard_gate_failures.append(f"legacy_tag_contamination_rate={report.get('legacy_tag_contamination_rate')}")
+    report["hard_gate_failures"] = hard_gate_failures
+    report["hard_gates_passed"] = len(hard_gate_failures) == 0
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     json_out = args.out_dir / f"{args.run_name}.json"
     md_out = args.out_dir / f"{args.run_name}.md"
     json_out.write_text(json.dumps(report, indent=2, ensure_ascii=False), encoding="utf-8")
     md_out.write_text(format_gate_markdown(report, args.ctx_size, args.vram_cap_mib), encoding="utf-8")
     print(json.dumps(report, indent=2, ensure_ascii=False))
+    if args.fail_on_gate and hard_gate_failures:
+        sys.exit(2)
 
 
 if __name__ == "__main__":

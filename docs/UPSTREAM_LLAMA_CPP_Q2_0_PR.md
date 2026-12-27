@@ -1,6 +1,6 @@
-# PR Draft: `ggml: fix Q2_0 zero-collapse (d = amax) and enable imatrix weights via signed-d ALS`
+# PR Draft: `ggml: improve Q2_0 dense-PTQ quantization and enable imatrix weights via signed-d ALS`
 
-> Ready-to-submit upstream PR description for **`ggml-org/llama.cpp`** (addresses **Issue #34834**).
+> Ready-to-submit upstream PR description for **`ggml-org/llama.cpp`** (related to **Issue #34834**).
 > Accompanying patch: [`patches/llama_cpp_q2_0_signed_als.patch`](../patches/llama_cpp_q2_0_signed_als.patch) (verified with `git apply --check -p1` against `master`).
 > Standalone C11 test & benchmark: [`patches/test_q2_0_signed_als.c`](../patches/test_q2_0_signed_als.c).
 
@@ -9,22 +9,24 @@
 ## Suggested PR Title
 
 ```text
-ggml : fix Q2_0 zero-collapse and enable imatrix weighting with signed-d ALS
+ggml : improve Q2_0 PTQ quality and enable imatrix weighting with signed-d ALS
 ```
 
 ## Summary
 
 `GGML_TYPE_Q2_0` (block size `QK2_0 = 64`, 2.25 bpw) is currently the smallest native 2-bit format that cleanly divides non-256-multiple tensor rows such as `Gemma-4-26B-A4B` `ffn_down_exps` (`ne[0] = 704`, where `704 % 256 = 192` forces K/IQ 256-block quants to fall back to 4.50 bpw `Q4_0`/`IQ4_NL`, adding `+1.99 GiB` bloat).
 
-However, two bugs in `ggml/src/ggml-quants.c` severely degrade `Q2_0` quality today:
+While `quantize_row_q2_0_ref`'s `d = amax` heuristic is exact for **ternary QAT models** (`{-a, 0, +a}`, where NMSE ≈ 0), two limitations appear when `Q2_0` is used for **dense-model post-training quantization (PTQ)**:
 
-1. **`quantize_row_q2_0_ref` sets `d = amax` (zero-collapse & wasted level):**
-   Because `dequantize_row_q2_0` decodes `((int)q - 1) * d` (`q ∈ {0, 1, 2, 3}` → `{-1, 0, +1, +2} * d`), setting `d = amax` means:
-   - Any weight with `|w| < 0.5 * amax` rounds to `q = 1` (**zero**): **`79.46%` of Gaussian weights collapse to `0.0`**!
-   - Code `q = 3` (`+2 * d`) is **never emitted** (`0.00%` usage).
-   - Negative scales (`d < 0`), which mirror the asymmetric grid to `{-2, -1, 0, +1} * |d|`, are **never used** (`0.00%` of blocks).
-2. **`quantize_q2_0` silently ignores `quant_weights` (`imatrix`):**
+1. **`d = amax` collapses dense Gaussian weights to zero and never uses `q = 3` or `d < 0`:**
+   Because `dequantize_row_q2_0` decodes `((int)q - 1) * d` (`q ∈ {0, 1, 2, 3}` → `{-1, 0, +1, +2} * d`), setting `d = amax` on non-ternary weights causes:
+   - Any weight with `|w| < 0.5 * amax` to round to `q = 1` (**zero**, ~`79.5%` on iid Gaussian weights).
+   - Code `q = 3` (`+2 * d`) to be unused (`0.00%`).
+   - Negative scales (`d < 0`), which mirror the asymmetric grid to `{-2, -1, 0, +1} * |d|`, to be unused (`0.00%`).
+2. **`quantize_q2_0` ignores `quant_weights` (`imatrix`):**
    Even when `quant_weights != NULL`, lines 2130–2134 call `quantize_row_q2_0_ref(...)`, dropping the importance matrix completely.
+
+*(Credit: prior work by **Myric** on Nemotron-3.5-Lightning demonstrated that improving the `Q2_0` encoder + enabling `imatrix` yields substantial real-model PPL gains, `12.65 -> 7.84`. This patch builds on that insight with a 12-seed signed-`d` ALS solver that preserves exact reconstruction on ternary blocks as well.)*
 
 ## Proposed Fix
 
@@ -38,7 +40,8 @@ This patch adds a minimal, self-contained helper `quantize_block_q2_0_signed_als
 
 - **On-disk GGUF format:** unchanged (`block_q2_0`, 18 bytes / 64 weights, signed FP16 `d` + 2-bit packed `qs`).
 - **Dequantization (`dequantize_row_q2_0`):** unchanged.
-- **CPU / CUDA / Metal / Vulkan inference kernels (`vec_dot_q2_0_q8_1`, `mmq_load_tiles_q2_0`, etc.):** unchanged.
+- **CPU / CUDA / Metal / Vulkan inference kernels (`vec_dot_q2_0_q8_1`, `ggml_cuda_mmq_load_tiles_q2_0`, `dequantize_q2_0`, `ggml_vec_dot_q2_0_q8_0_generic`):** unchanged (all verified in upstream source to load `block_q2_0.d` as signed FP16 -> float without sign assumptions).
+- **Synthetic benchmark note:** On iid Gaussian synthetic weights below, ~67 percentage points of the `-76.01%` NMSE drop come from moving off `d = amax` (e.g. `d = amax/2`), while Signed-`d` ALS adds `-18–33%` over `d = amax/2` (and heavy-tailed real weights show smaller relative drops than iid Gaussian). Real-model KLD/PPL measurements will be attached before submitting live PR.
 - Uses existing `FLT_MAX`, `fabsf`, `roundf`, `memset`, `memcpy` conventions in `ggml-quants.c`.
 
 ## Verification & Benchmark (`results/llama_cpp_q2_0_c_patch_bench.json`)

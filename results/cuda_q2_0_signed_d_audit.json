@@ -1,0 +1,28 @@
+{
+  "audit_name": "Upstream ggml-org/llama.cpp Q2_0 Signed-d (d < 0) Source & Parity Audit",
+  "timestamp_utc": "2026-12-27T12:35:00Z",
+  "upstream_branch": "ggml-org/llama.cpp@master",
+  "source_verified_kernels": {
+    "ggml/src/ggml-cuda/vecdotq.cuh::vec_dot_q2_0_q8_1": {
+      "scale_expression": "const float d2 = bq2_0->d; return d2 * d8 * sumi;",
+      "signed_d_safe_in_source": true
+    },
+    "ggml/src/ggml-cuda/mmq-load-tiles.cuh::ggml_cuda_mmq_load_tiles_q2_0": {
+      "scale_expression": "x_df[i*sram_stride + ksx + (staggered ? (i/8)%4 : 0)] = bxi->d;",
+      "signed_d_safe_in_source": true
+    },
+    "ggml/src/ggml-cuda/dequantize.cuh::dequantize_q2_0": {
+      "scale_expression": "const float d = x[ib].d; v.x = (c0 - 1) * d; v.y = (c1 - 1) * d;",
+      "signed_d_safe_in_source": true
+    },
+    "ggml/src/ggml-cpu/quants.c::ggml_vec_dot_q2_0_q8_0_generic": {
+      "scale_expression": "const float d0 = GGML_CPU_FP16_TO_FP32(x[i].d); sumf += d0 * sumi;",
+      "signed_d_safe_in_source": true
+    }
+  },
+  "transcribed_c_parity_test_includes_negative_d": true,
+  "pending_runtime_verification": [
+    "Live CUDA execution check on Colab T4 / A100 & RTX 4060 Laptop (Phase 2/3)",
+    "Ollama (v0.40.26+) & LM Studio runtime verification with signed-d Q2_0 GGUF (Phase 3)"
+  ]
+}

@@ -1445,8 +1445,13 @@ def verify_c_reference_parity() -> Dict[str, float]:
             fn.restype = None
 
             raw = rng.integers(0, 256, size=(n_blk, spec.block_bytes), dtype=np.uint8)
-            # Inject finite positive FP16 scales so random NaN/Inf bit patterns don't pollute comparison
-            d_vals = rng.uniform(0.001, 0.25, size=(n_blk, 1)).astype(np.float16).view(np.uint8)
+            # Inject finite FP16 scales (including BOTH negative and positive `d` for symmetric types like Q2_0!)
+            d_mag = rng.uniform(0.001, 0.25, size=(n_blk, 1))
+            if not spec.asymmetric:
+                signs = rng.choice(np.array([-1.0, 1.0]), size=(n_blk, 1))
+                d_vals = (d_mag * signs).astype(np.float16).view(np.uint8)
+            else:
+                d_vals = d_mag.astype(np.float16).view(np.uint8)
             raw[:, spec.d_offset : spec.d_offset + 2] = d_vals
             if spec.asymmetric and spec.dmin_offset is not None:
                 dm_vals = rng.uniform(0.001, 0.25, size=(n_blk, 1)).astype(np.float16).view(np.uint8)
@@ -2061,6 +2066,12 @@ def main() -> None:
     parser.add_argument("--rel-lambda", type=float, default=2e-3, help="Relative Tikhonov anchor weight toward original scales")
     parser.add_argument("--ggml-lib", type=Path, default=None, help="Optional path to libggml-cpu.so for IQ2_*/IQ3_* codebook types")
     parser.add_argument("--allow-isotropic-fallback", action="store_true", help="Allow isotropic fallback for 2D tensors missing in --activations")
+    parser.add_argument(
+        "--atomic",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Write to a temporary copy and atomically swap via os.replace so crashes never corrupt the source GGUF (default: True)",
+    )
     parser.add_argument("--report-json", type=Path, default=None, help="Optional output path for Stage 4 JSON audit report")
     args = parser.parse_args()
 
@@ -2096,183 +2107,201 @@ def main() -> None:
     q2_results: List[Dict[str, Any]] = []
     results: List[Dict[str, Any]] = []
 
-    with args.quant_gguf.open("r+b") as qf, args.teacher_gguf.open("rb") as tf:
-        q_mm = mmap.mmap(qf.fileno(), 0, access=mmap.ACCESS_WRITE)
-        t_mm = mmap.mmap(tf.fileno(), 0, access=mmap.ACCESS_READ)
+    work_gguf = args.quant_gguf
+    tmp_gguf: Optional[Path] = None
+    if args.atomic:
+        tmp_gguf = args.quant_gguf.with_name(args.quant_gguf.name + ".refit.tmp")
+        shutil.copy2(args.quant_gguf, tmp_gguf)
+        work_gguf = tmp_gguf
 
-        # Pass 0: Rescue broken upstream `llama-quantize` Q2_0 tensors (Issue #34834) via Signed-d 4-level imatrix ALS
-        if args.reencode_q2_0:
-            for name, q_info in pq.tensors.items():
-                if q_info.ggml_type != GGML_TYPE_Q2_0 or not rx.search(name) or name not in pt.tensors:
-                    continue
-                if is_excluded_tensor(name) is not None:
-                    continue
-                x_imp = _resolve_tensor_activation(act_archive, name)
-                c_imp = imat_map.get(name)
-                w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
-                q2_st = reencode_q2_0_tensor_inplace(q_mm, q_info, w_teach, x_act=x_imp, col_importance=c_imp)
-                q2_results.append(q2_st)
-                print(
-                    f"[Q2_0-ALS] {name:35s} | src={q2_st['importance_source']:11s} | "
-                    f"Weight MSE -{q2_st['weight_mse_reduction_pct']:.2f}% | "
-                    f"neg_d_share={q2_st['negative_d_block_share']:.3f}"
-                )
+    try:
+        with work_gguf.open("r+b") as qf, args.teacher_gguf.open("rb") as tf:
+            q_mm = mmap.mmap(qf.fileno(), 0, access=mmap.ACCESS_WRITE)
+            t_mm = mmap.mmap(tf.fileno(), 0, access=mmap.ACCESS_READ)
 
-        # Pass 1: Sublayer-Sequential MLP Triplet / Fused-MoE Refit (`ffn_gate` + `ffn_up` / `ffn_gate_up_exps` -> `ffn_down*`)
-        if args.mode == "mlp_sequential" and act_archive is not None:
-            layer_ids = sorted(
-                {int(m.group(1)) for n in pq.tensors for m in [re.match(r"^blk\.(\d+)\.", n)] if m}
-            )
-            for l_id in layer_ids:
-                # 1a. Split Dense or Split 3D MoE (`ffn_gate` + `ffn_up` -> `ffn_down`)
-                for suffix, idx_key in (("", None), ("_exps", f"blk.{l_id}.expert_indices")):
-                    gn = f"blk.{l_id}.ffn_gate{suffix}.weight"
-                    un = f"blk.{l_id}.ffn_up{suffix}.weight"
-                    dn = f"blk.{l_id}.ffn_down{suffix}.weight"
-                    if not all(k in pq.tensors and k in pt.tensors for k in (gn, un, dn)):
+            # Pass 0: Rescue Q2_0 dense-PTQ zero-collapse via Signed-d 4-level imatrix ALS
+            if args.reencode_q2_0:
+                for name, q_info in pq.tensors.items():
+                    if q_info.ggml_type != GGML_TYPE_Q2_0 or not rx.search(name) or name not in pt.tensors:
                         continue
-                    if not all(pq.tensors[k].ggml_type in BLOCK_SPECS and rx.search(k) for k in (gn, un, dn)):
+                    if is_excluded_tensor(name) is not None:
                         continue
-                    x_ffn = _resolve_tensor_activation(act_archive, gn)
-                    if x_ffn is None:
-                        continue
-                    e_idx = _lookup_activation(act_archive, [idx_key]) if idx_key else None
-                    if suffix == "_exps" and e_idx is None:
-                        continue
-                    tri_stats = refit_mlp_triplet_sequential(
-                        q_mm,
-                        t_mm,
-                        pq.tensors[gn],
-                        pq.tensors[un],
-                        pq.tensors[dn],
-                        pt.tensors[gn],
-                        pt.tensors[un],
-                        pt.tensors[dn],
-                        x_ffn,
-                        arch=arch,
-                        seq_damping=args.seq_damping,
-                        expert_indices=None if e_idx is None else e_idx.astype(np.int32),
-                        min_expert_tokens=args.min_expert_tokens,
-                        rel_lambda=args.rel_lambda,
-                        ggml_c_dequant=c_bridge,
+                    x_imp = _resolve_tensor_activation(act_archive, name)
+                    c_imp = imat_map.get(name)
+                    w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
+                    q2_st = reencode_q2_0_tensor_inplace(q_mm, q_info, w_teach, x_act=x_imp, col_importance=c_imp)
+                    q2_results.append(q2_st)
+                    print(
+                        f"[Q2_0-ALS] {name:35s} | src={q2_st['importance_source']:11s} | "
+                        f"Weight MSE -{q2_st['weight_mse_reduction_pct']:.2f}% | "
+                        f"neg_d_share={q2_st['negative_d_block_share']:.3f}"
                     )
-                    for st in tri_stats:
-                        processed.add(st["tensor"])
-                        results.append(st)
-                        print(
-                            f"[SEQ-MLP] {st['tensor']:36s} | {st['type']:7s} | "
-                            f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
-                            f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
-                        )
 
-                # 1b. Gemma 4 Fused 3D MoE (`ffn_gate_up_exps` -> `ffn_down_exps`)
-                gun = f"blk.{l_id}.ffn_gate_up_exps.weight"
-                dn_exp = f"blk.{l_id}.ffn_down_exps.weight"
-                if (
-                    gun in pq.tensors
-                    and dn_exp in pq.tensors
-                    and gun in pt.tensors
-                    and dn_exp in pt.tensors
-                    and dn_exp not in processed
-                    and rx.search(dn_exp)
-                ):
-                    x_moe = _resolve_tensor_activation(act_archive, gun)
-                    e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
-                    if x_moe is not None and e_idx is not None:
-                        fused_sts = refit_fused_moe_mlp_sequential(
-                            q_mm,
-                            t_mm,
-                            pq.tensors[gun],
-                            pq.tensors[dn_exp],
-                            pt.tensors[gun],
-                            pt.tensors[dn_exp],
-                            x_moe,
-                            e_idx.astype(np.int32),
-                            arch=arch,
-                            seq_damping=args.seq_damping,
-                            min_expert_tokens=args.min_expert_tokens,
-                            rel_lambda=args.rel_lambda,
-                            ggml_c_dequant=c_bridge,
-                        )
-                        for st in fused_sts:
+            # Pass 1: Sublayer-Sequential MLP Triplet / Fused-MoE Refit (`ffn_gate` + `ffn_up` / `ffn_gate_up_exps` -> `ffn_down*`)
+            if args.mode == "mlp_sequential" and act_archive is not None:
+                layer_ids = sorted(
+                    {int(m.group(1)) for n in pq.tensors for m in [re.match(r"^blk\.(\d+)\.", n)] if m}
+                )
+                for l_id in layer_ids:
+                    # 1a. Split Dense or Split 3D MoE (`ffn_gate` + `ffn_up` -> `ffn_down`)
+                    for suffix, idx_key in (("", None), ("_exps", f"blk.{l_id}.expert_indices")):
+                        gn = f"blk.{l_id}.ffn_gate{suffix}.weight"
+                        un = f"blk.{l_id}.ffn_up{suffix}.weight"
+                        dn = f"blk.{l_id}.ffn_down{suffix}.weight"
+                        if not all(k in pq.tensors and k in pt.tensors for k in (gn, un, dn)):
+                            continue
+                        if not all(pq.tensors[k].ggml_type in BLOCK_SPECS and rx.search(k) for k in (gn, un, dn)):
+                            continue
+                        x_ffn = _resolve_tensor_activation(act_archive, gn)
+                        if x_ffn is None:
+                            continue
+                        e_idx = _lookup_activation(act_archive, [idx_key]) if idx_key else None
+                        if suffix == "_exps" and e_idx is None:
+                            continue
+                        try:
+                            tri_stats = refit_mlp_triplet_sequential(
+                                q_mm,
+                                t_mm,
+                                pq.tensors[gn],
+                                pq.tensors[un],
+                                pq.tensors[dn],
+                                pt.tensors[gn],
+                                pt.tensors[un],
+                                pt.tensors[dn],
+                                x_ffn,
+                                arch=arch,
+                                seq_damping=args.seq_damping,
+                                expert_indices=None if e_idx is None else e_idx.astype(np.int32),
+                                min_expert_tokens=args.min_expert_tokens,
+                                rel_lambda=args.rel_lambda,
+                                ggml_c_dequant=c_bridge,
+                            )
+                        except NotImplementedError:
+                            print(f"[SKIP-IQ ] blk.{l_id}.ffn_*{suffix} | IQ codebook type requires --ggml-lib libggml-cpu.so")
+                            continue
+                        for st in tri_stats:
                             processed.add(st["tensor"])
                             results.append(st)
                             print(
-                                f"[SEQ-MOE] {st['tensor']:36s} | {st['type']:7s} | "
-                                f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                                f"[SEQ-MLP] {st['tensor']:36s} | {st['type']:7s} | "
+                                f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
                                 f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
                             )
 
-        # Pass 2: Remaining eligible tensors
-        if args.mode != "q2_0_only":
-            for name, q_info in pq.tensors.items():
-                if name in processed or not rx.search(name) or q_info.ggml_type not in BLOCK_SPECS or name not in pt.tensors:
-                    continue
-                excl_reason = is_excluded_tensor(name)
-                if excl_reason is not None:
-                    continue
-                if len(q_info.ne) == 3:
-                    m_l = re.match(r"^blk\.(\d+)\.", name)
-                    l_id = int(m_l.group(1)) if m_l else -1
-                    x_tok = _resolve_tensor_activation(act_archive, name)
-                    e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
-                    if x_tok is None or e_idx is None or x_tok.shape[0] != q_info.ne[0]:
-                        print(f"[SKIP-MOE] {name:36s} | missing routed activations or blk.{l_id}.expert_indices")
+                    # 1b. Gemma 4 Fused 3D MoE (`ffn_gate_up_exps` -> `ffn_down_exps`)
+                    gun = f"blk.{l_id}.ffn_gate_up_exps.weight"
+                    dn_exp = f"blk.{l_id}.ffn_down_exps.weight"
+                    if (
+                        gun in pq.tensors
+                        and dn_exp in pq.tensors
+                        and gun in pt.tensors
+                        and dn_exp in pt.tensors
+                        and dn_exp not in processed
+                        and rx.search(dn_exp)
+                    ):
+                        x_moe = _resolve_tensor_activation(act_archive, gun)
+                        e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
+                        if x_moe is not None and e_idx is not None:
+                            fused_sts = refit_fused_moe_mlp_sequential(
+                                q_mm,
+                                t_mm,
+                                pq.tensors[gun],
+                                pq.tensors[dn_exp],
+                                pt.tensors[gun],
+                                pt.tensors[dn_exp],
+                                x_moe,
+                                e_idx.astype(np.int32),
+                                arch=arch,
+                                seq_damping=args.seq_damping,
+                                min_expert_tokens=args.min_expert_tokens,
+                                rel_lambda=args.rel_lambda,
+                                ggml_c_dequant=c_bridge,
+                            )
+                            for st in fused_sts:
+                                processed.add(st["tensor"])
+                                results.append(st)
+                                print(
+                                    f"[SEQ-MOE] {st['tensor']:36s} | {st['type']:7s} | "
+                                    f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                                    f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
+                                )
+
+            # Pass 2: Remaining eligible tensors
+            if args.mode != "q2_0_only":
+                for name, q_info in pq.tensors.items():
+                    if name in processed or not rx.search(name) or q_info.ggml_type not in BLOCK_SPECS or name not in pt.tensors:
                         continue
+                    excl_reason = is_excluded_tensor(name)
+                    if excl_reason is not None:
+                        continue
+                    if len(q_info.ne) == 3:
+                        m_l = re.match(r"^blk\.(\d+)\.", name)
+                        l_id = int(m_l.group(1)) if m_l else -1
+                        x_tok = _resolve_tensor_activation(act_archive, name)
+                        e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
+                        if x_tok is None or e_idx is None or x_tok.shape[0] != q_info.ne[0]:
+                            print(f"[SKIP-MOE] {name:36s} | missing routed activations or blk.{l_id}.expert_indices")
+                            continue
+                        try:
+                            st = refit_3d_moe_tensor_inplace(
+                                q_mm,
+                                q_info,
+                                load_unquantized_gguf_tensor(t_mm, pt.tensors[name]),
+                                x_tok,
+                                e_idx.astype(np.int32),
+                                min_expert_tokens=args.min_expert_tokens,
+                                rel_lambda=args.rel_lambda,
+                                ggml_c_dequant=c_bridge,
+                            )
+                        except NotImplementedError:
+                            print(f"[SKIP-IQ ] {name:36s} | IQ codebook type requires --ggml-lib libggml-cpu.so")
+                            continue
+                        results.append(st)
+                        print(
+                            f"[MOE-3D ] {name:36s} | {st['type']:7s} | "
+                            f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                            f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
+                        )
+                        continue
+
+                    if len(q_info.ne) != 2:
+                        continue
+
+                    x_cal = _resolve_tensor_activation(act_archive, name)
+                    if x_cal is None or x_cal.shape[0] != q_info.ne[0]:
+                        if not args.allow_isotropic_fallback:
+                            print(f"[SKIP-2D] {name:36s} | no matching activation in --activations")
+                            continue
+                        rng = np.random.default_rng(abs(hash(name)) % (2**32))
+                        x_cal = rng.standard_normal((q_info.ne[0], 512)).astype(np.float32)
+
+                    w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
                     try:
-                        st = refit_3d_moe_tensor_inplace(
-                            q_mm,
-                            q_info,
-                            load_unquantized_gguf_tensor(t_mm, pt.tensors[name]),
-                            x_tok,
-                            e_idx.astype(np.int32),
-                            min_expert_tokens=args.min_expert_tokens,
-                            rel_lambda=args.rel_lambda,
-                            ggml_c_dequant=c_bridge,
+                        st = refit_2d_tensor_inplace(
+                            q_mm, q_info, w_teach, x_cal, rel_lambda=args.rel_lambda, ggml_c_dequant=c_bridge
                         )
                     except NotImplementedError:
                         print(f"[SKIP-IQ ] {name:36s} | IQ codebook type requires --ggml-lib libggml-cpu.so")
                         continue
                     results.append(st)
                     print(
-                        f"[MOE-3D ] {name:36s} | {st['type']:7s} | "
-                        f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                        f"[REFIT  ] {name:36s} | {st['type']:7s} | "
+                        f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
                         f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
                     )
-                    continue
 
-                if len(q_info.ne) != 2:
-                    continue
+            q_mm.flush()
+            q_mm.close()
+            t_mm.close()
 
-                x_cal = _resolve_tensor_activation(act_archive, name)
-                if x_cal is None or x_cal.shape[0] != q_info.ne[0]:
-                    if not args.allow_isotropic_fallback:
-                        print(f"[SKIP-2D] {name:36s} | no matching activation in --activations")
-                        continue
-                    rng = np.random.default_rng(abs(hash(name)) % (2**32))
-                    x_cal = rng.standard_normal((q_info.ne[0], 512)).astype(np.float32)
-
-                w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
-                try:
-                    st = refit_2d_tensor_inplace(
-                        q_mm, q_info, w_teach, x_cal, rel_lambda=args.rel_lambda, ggml_c_dequant=c_bridge
-                    )
-                except NotImplementedError:
-                    print(f"[SKIP-IQ ] {name:36s} | IQ codebook type requires --ggml-lib libggml-cpu.so")
-                    continue
-                results.append(st)
-                print(
-                    f"[REFIT  ] {name:36s} | {st['type']:7s} | "
-                    f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
-                    f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
-                )
-
-        q_mm.flush()
-        q_mm.close()
-        t_mm.close()
-
-    size_final = args.quant_gguf.stat().st_size
-    assert size_orig == size_final, f"FATAL: GGUF byte size changed ({size_orig} -> {size_final})"
+        size_final = work_gguf.stat().st_size
+        assert size_orig == size_final, f"FATAL: GGUF byte size changed ({size_orig} -> {size_final})"
+        if tmp_gguf is not None:
+            os.replace(tmp_gguf, args.quant_gguf)
+            tmp_gguf = None
+    finally:
+        if tmp_gguf is not None and tmp_gguf.exists():
+            tmp_gguf.unlink(missing_ok=True)
     if args.report_json:
         args.report_json.parent.mkdir(parents=True, exist_ok=True)
         args.report_json.write_text(
