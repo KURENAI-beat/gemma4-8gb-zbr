@@ -207,6 +207,14 @@ def _tensor_byte_size(ne: Tuple[int, ...], gtype: int) -> int:
     return 0
 
 
+def _squeeze_trailing_ones(ne: Tuple[int, ...]) -> Tuple[int, ...]:
+    """Strip trailing GGUF v3 padding dimensions of size 1 (e.g. `[ne0, ne1, 1, 1]` -> `(ne0, ne1)`)."""
+    dims = list(ne)
+    while len(dims) > 1 and dims[-1] == 1:
+        dims.pop()
+    return tuple(dims)
+
+
 def parse_gguf_file(path: Path) -> ParsedGGUF:
     meta: Dict[str, Any] = {}
     with path.open("rb") as f:
@@ -240,12 +248,13 @@ def parse_gguf_file(path: Path) -> ParsedGGUF:
 
     out: Dict[str, GGUFTensorInfo] = {}
     for name, ne, gtype, rel_off in raw_infos:
+        ne_eff = _squeeze_trailing_ones(ne)
         out[name] = GGUFTensorInfo(
             name=name,
-            ne=ne,
+            ne=ne_eff,
             ggml_type=gtype,
             abs_offset=data_start + rel_off,
-            n_bytes=_tensor_byte_size(ne, gtype),
+            n_bytes=_tensor_byte_size(ne_eff, gtype),
         )
     return ParsedGGUF(metadata=meta, tensors=out)
 
@@ -1965,6 +1974,22 @@ def run_self_test() -> None:
             fq_mm.flush()
             fq_mm.close()
             ft_mm.close()
+
+        # Step D: Verify GGUF v3 4D-padded trailing-1 dimensions (`[ne0, ne1, 1, 1]`, `[ne0, ne1, n_exp, 1]`, `[1, 1, 1, 1]`)
+        pad4_path = tmp / "padded_4d.gguf"
+        _build_synthetic_gguf_v3(
+            pad4_path,
+            [
+                ("blk.0.layer_output_scale.weight", (1, 1, 1, 1), GGML_TYPE_F32, np.ones(1, dtype=np.float32).tobytes()),
+                ("blk.0.ffn_down.weight", (d_ff, d_model, 1, 1), GGML_TYPE_F32, w_down.tobytes()),
+                ("blk.0.ffn_down_exps.weight", (d_ff, rows_moe, n_exp, 1), GGML_TYPE_F32, w_moe_down.tobytes()),
+            ],
+        )
+        p4 = parse_gguf_file(pad4_path)
+        assert p4.tensors["blk.0.layer_output_scale.weight"].ne == (1,)
+        assert p4.tensors["blk.0.ffn_down.weight"].ne == (d_ff, d_model)
+        assert p4.tensors["blk.0.ffn_down_exps.weight"].ne == (d_ff, rows_moe, n_exp)
+        assert audit_gguf_structure(p4)["non_256_row_tensor_count"] == 2
 
         print(
             json.dumps(
