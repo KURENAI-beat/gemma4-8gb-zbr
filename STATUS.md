@@ -60,10 +60,12 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
 
 1. **[x] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
    - Completed on `T4 High-RAM` (`results/e2b_gate_report.{json,md}`, `results/e2b_c4_refit_details.json`). Verdict: **`NO-GO`** (diagnostics captured cleanly).
-   - **Remediation Queue (before Production `12B` / `26B-A4B`):**
-     - [ ] Fix `scripts/run_eval_gates.py` `check_gemma4_closure()` for Gemma 4 EOG `<turn|>` stripping (verify `C2` BF16 reaches `>= 0.95`) and raise `n_predict` for `<|think|>` prompts.
-     - [ ] Replace the 26-conversation synthetic corpus in `build_4pillar_corpus.py` with real multi-hundred-sample calibration/holdout data (Japanese / code / tool / compliance) and retune Stage 4 `rel_lambda` / tensor scope so `C4` improves **Mean KLD** (not just Median/P99/Max/Tool).
-     - [ ] Tune Stage 1 `max_alpha` / `tikhonov_rel` (or adopt an existing uncensored BF16 base per Action #0) to bring `C2` Mean KLD down toward `<= 0.045`.
+   - **Remediation Queue (Step 1 Local Fixes -> Step 2 Single T4 Re-Gate, before Production `12B` / `26B-A4B`):**
+     - [ ] **Decouple Stage 4 KLD Baseline (`scripts/run_e2b_5cond_ablation.py`):** Evaluate quantization/refit fidelity (`C3` vs `C4`) against **`C2_oblique_teacher_bf16` logits** (the actual BF16 teacher that Stage 4 refits toward) rather than conflating it with un-abliterated `stock_bf16` divergence (`p99 = 4.362`), while still reporting `stock_bf16` KLD alongside it.
+     - [ ] **Fix Double-`<bos>` & EOG `<turn|>` Closure (`scripts/run_eval_gates.py`):** Pass `--no-bos` (preventing double `<bos><bos>` with Gemma 4 `add_bos_token=true`), update `check_gemma4_closure()` for EOG `<turn|>` stripping (verify `C2` BF16 reaches `>= 0.95`), and raise `n_predict >= 512` for `<|think|>` prompts.
+     - [ ] **Damp Small-`|g|` Amplification & Expand Contrast Set (`scripts/protected_abliterate.py`):** Expand hardcoded 4-pair harmful/harmless prompts to 32–64 symmetric pairs, raise `tikhonov_rel` from `1e-4 -> 1e-2` (preventing ~50× amplification on tiny `|g_i|` channels), and test `max_alpha = 0.80..0.85` (or adopt an existing public uncensored BF16 base per Action #0 if superior).
+     - [ ] **Expand Corpus & Regularize Stage 4 (`scripts/build_4pillar_corpus.py`, `scripts/refit_gguf_scales.py`):** Replace the 26-conversation cycled synthetic corpus with multi-hundred-sample real data and raise `rel_lambda` (`2e-3 -> 1e-2..2e-2`, prioritizing `<= 3.5 bpw` tensors) so `C4` improves Mean KLD as well as Median/P99/Max/Tool.
+     - [ ] **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run Step 2 re-gate on Colab `T4 High-RAM` and Step 3 production builds on Colab Pro (`L4` / `A100`).
 2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
    - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`.
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.

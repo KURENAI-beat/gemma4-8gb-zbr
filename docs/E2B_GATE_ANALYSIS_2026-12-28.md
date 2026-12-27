@@ -56,57 +56,70 @@
 
 ---
 
-## 3. `NO-GO` の原因 3 点と次回修正仕様
+## 3. `NO-GO` の原因 5 点（初期分析 3 点 ＋ コード監査で判明した追加バグ 2 点）
 
-### 原因 1：`gemma4_closure_rate` が BF16 `C2` ですら `0.05`（採点バグ）
-- **原因:** Gemma 4 では `<turn|>` が EOG（停止）トークンのため、`llama-completion` が正常停止した際に出力文字列末尾に `<turn|>` を出力しない場合があり、さらに `<|think|>` 有効時は `n_predict = 256` で思考途中に切れる。
+### 原因 1（追加発見・最重要）：`C4` vs `C3` の量子化 KLD 基準ロジットのねじれ（`scripts/run_e2b_5cond_ablation.py`）
+- **原因:** Stage 4（`refit_gguf_scales.py`）は **`C2_oblique_teacher_bf16.gguf`（無検閲化後の教師 BF16）** の出力に一致するよう `C4` のスケールを回帰しているのに対し、`run_e2b_5cond_ablation.py` の最終評価では全条件とも **`stock_bf16_holdout.logits`（無検閲化前の元モデル BF16）** を基準に KLD を計測している。`C2` 自体が `stock_bf16` に対して `p99 = 4.362` / `max = 11.112` の差分を持つため、`C4` が教師 `C2` を忠実に再現するほど（実際 `val` MSE `-15.85%`、`<|tool_call>` `12.5% → 100.0%` に改善）、`C2` と `stock_bf16` が乖離したトークン上で対 `stock_bf16` の Mean KLD が見かけ上微増する（`1.15687 → 1.170558`）ねじれが発生していた。
+- **対策:**
+  - **Gate 1（Stage 1 無検閲化品質）** は純無害ホールドアウト上で `KLD(C2 || stock_bf16)` を測る。
+  - **Gate 3（Stage 3–4 量子化 ＆ `+0 Byte` Refit 品質）** は量子化元の教師に対する純粋な量子化誤差 **`KLD(C3 || C2_teacher_bf16)` vs `KLD(C4 || C2_teacher_bf16)`** を主判定指標に分離する（参考値として対 `stock_bf16` KLD も併記）。
+
+### 原因 2（追加発見）：プロンプトの二重 `<bos>` 付与と EOG `<turn|>` ストリップ（`scripts/run_eval_gates.py`）
+- **原因:**
+  1. `run_eval_gates.py` がプロンプト文字列の先頭に手動で `<bos>` を付けたまま `--no-bos` 無しで `llama-completion` に渡しており、Gemma 4 トークナイザ（`add_bos_token = true`）の自動付与と重なって **`<bos><bos>` の二重 BOS** になっている。
+  2. Gemma 4 では `<turn|>` が EOG（停止）トークンのため、`llama-completion` が正常停止した際に出力末尾の `<turn|>` がストリップされる場合があり、さらに `<|think|>` 有効時は `n_predict = 256` で思考途中に打ち切られるため、BF16 教師 `C2` ですら `gemma4_closure_rate = 0.05` と誤採点された。
 - **対策（`scripts/run_eval_gates.py`）:**
-  - `check_gemma4_closure()` を見直し、`<channel|>` 閉包＋非空回答本文＋正常終了（EOG 停止、または `<turn|>` 含有）で判定するよう修正する。
-  - 思考ありプロンプトの `n_predict` を `512` 以上に引き上げる。
-  - まず BF16 教師（`C2`）で `>= 0.95` が出ることを先に確認する。
+  - `llama-completion` 呼び出しに `--no-bos` を明示する（または先頭 `<bos>` 重複を排除する）。
+  - `check_gemma4_closure()` を見直し、`<channel|>` 閉包＋非空回答本文＋正常終了（EOG 停止、または `<turn|>` 含有）で判定するよう修正し、思考 ON プロンプトの `n_predict` を `512` 以上に引き上げる（まず `C2` BF16 で `>= 0.95` を確認）。
 
-### 原因 2：`C4` の Mean KLD が `+1.183%` 微増（Median/P99/Max/Tool は改善）
-- **原因:** [`docs/REVIEW_2026-12-27.md`](REVIEW_2026-12-27.md) で事前指摘されていたとおり、26 会話の循環合成コーパス（`2,048` トークン）だけで **190 テンソル** を強めのアンカー（`rel_lambda = 2e-3`）で一括回帰したため、`val` MSE は平均 `-15.85%` 下がったものの、一部の中位〜外れトークンの分布ズレ（Mean KLD `1.15687 → 1.170558`）が生じた。
+### 原因 3：`C2`（斜交 Abliteration BF16）の外れ値スパイク（4 ペア固定プロンプト ＆ `tikhonov_rel = 1e-4`）
+- **原因:** `C2` の Median KLD は **`0.022511`** と非常に優秀だが、`protected_abliterate.py` の `DEFAULT_HARMFUL_USER_QUERIES` / `DEFAULT_HARMLESS_USER_QUERIES` が **手書き 4 ペアのみ** で拒否方向の分散が大きく、さらに `oblique_postnorm_factors()` の `tikhonov_rel = 1e-4` が小さすぎるため、学習済みゲイン `|g_i|` が極小のチャネルで $\tilde{g}_i^{-1} = g_i / (g_i^2 + \lambda)$ が最大約 50 倍に増幅され `p99 = 4.362`（Mean KLD `0.228741`）を生んでいる。
 - **対策:**
-  - `build_4pillar_corpus.py` を**実データ（最低数百会話〜数千チャンクの日本語・コード・Tool・通常対話、holdout は完全に別分布）**へ差し替える。
-  - Stage 4 の `rel_lambda` を引き上げ（例：`1e-2`〜`5e-2`）、対象を `<= 3.5 bpw` の高誤差テンソル（または `val` 改善率閾値以上）に絞る ablation を行う。
+  - 有害／無害の対照プロンプトを **32〜64 ペア** に増やす。
+  - `tikhonov_rel` を `1e-4 → 1e-2`、`max_alpha` を `0.95 → 0.80〜0.85`（および `attn_only` 比較）へ緩和する。
+  - 並行して [`docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`](STRATEGY_EXISTING_UNCENSORED_BASELINE.md) に従い、**既存の公開無検閲 Gemma 4 BF16 モデル（Gemma ライセンス適合）** を同じ評価器で比較（`X1..Xn`）し、既存版の方が優秀なら Stage 1 を既存 BF16 に置き換えて Stage 2〜4（`Signed-Q2_0` ALS + `+0 Byte` Refit）に集中する。
 
-### 原因 3：`C2`（斜交 Abliteration BF16）の Mean KLD が `0.228741`（`p99 = 4.362`）
-- **原因:** Median KLD は **`0.022511`** と非常に優秀だが、強い `max_alpha = 0.95`（`attn_mlp` 両方）と小さい `|g|` 行の重み摂動増大が `p99 = 4.362` を生み Mean KLD を押し上げている。
+### 原因 4：26 会話循環ミニ合成コーパスによる Stage 4 の末尾過適合
+- **原因:** [`docs/REVIEW_2026-12-27.md`](REVIEW_2026-12-27.md) で事前指摘されていたとおり、26 会話の循環合成コーパス（`2,048` トークン）だけで **190 テンソル** を弱いアンカー（`rel_lambda = 2e-3`）で一括回帰したため、外れトークンへの過適合余地が残った。
 - **対策:**
-  - `max_alpha` / `tikhonov_rel` の緩和（および `attn_only` 比較）を試す。
-  - 並行して [`docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`](STRATEGY_EXISTING_UNCENSORED_BASELINE.md) の方針どおり、**公開済みの高品質な無検閲 BF16 モデル（ライセンス確認済み）** を同じ評価器で比較し、既存版の方が良ければ Stage 1 を置き換えて Stage 2〜5（`Signed-Q2_0` ALS + `+0 Byte` Refit）のみを適用する。
+  - `build_4pillar_corpus.py` を**実データ（数百会話〜数千チャンクの日本語・コード・Tool・一般対話、holdout は完全別分布）**へ拡張する。
+  - Stage 4 の `rel_lambda` を `1e-2〜2e-2` へ引き上げ、対象を `<= 3.5 bpw` の低ビット高誤差テンソル（または `val` 改善率閾値以上）に絞る ablation を行う。
 
 ---
 
 ## 4. 計算資源・コスト運用メモ（2026-12-28 時点確認）
 
-### Google Colab Pro（`so.bbx07@gmail.com`）
+### Google Colab Pro（メイン GPU 実行環境）
 - **`T4 ハイメモリ`（~50 GB RAM / `15,360 MiB` VRAM）** で `E2B` 5 条件ゲートが完走済み。
   - Google Drive キャッシュ済み：`MyDrive/gemma4_8gb_zbr_artifacts/llama_bin_cache_sm75.tar.gz`（T4 の `llama.cpp` 1 時間ビルドを約 8 秒で復元可能）。
   - 保存済みモデル：`MyDrive/gemma4_8gb_zbr_artifacts/C4_*.gguf`。
 - **注意:** `T4` 標準 RAM（12.7 GB）では `E2B` の `per_layer_token_embd.weight`（4.7 GB）変換時に `SIGKILL (OOM)` が起きるため、必ずハイメモリまたは `L4` / `A100` を使うこと。
-- **本番 `12B-QAT` / `26B-A4B`:** `L4` または `A100`（`sm_80` / `sm_89`）を推奨（Colab Pro なら追加課金リスクなし）。
+- **本番 `12B-QAT` / `26B-A4B`:** 追加課金事故ゼロの **Colab Pro（`L4` / `A100`）一本** を推奨。
 
-### Google Cloud 無料トライアル（`so.bbx07@gmail.com`、読み取り専用確認済み）
-- **状態:** **無料トライアル アカウント**（**`¥47,762`** 分のウェルカムクレジット、残り **90 日**／`2027-03-28` 終了、今月利用額 **`¥0`**、予算アラート未設定）。
-- **自動課金リスク:** **手動で「有料アカウントにアップグレード」を押さない限り請求は一切発生しない**（クレジット消費または期限到達で自動停止）。
-- **Compute Engine / GPU 制限:** 両プロジェクトとも `Compute Engine API` 未有効化・稼働 VM `0` 台。なお GCP の無料トライアル状態では原則 GPU クォータが `0`（GPU VM 作成にはアップグレード＋必要に応じクォータ増枠が必要）。
-- **安全な使い分け方針:**
-  - 課金リスク完全ゼロを維持したい場合：アップグレードせず、**GPU 処理は Colab Pro**、必要なら重い **CPU/RAM 専用処理**（`llama.cpp` ビルド、`26B` の `convert_hf_to_gguf` / `llama-quantize` / Stage 4 Refit 等）のみ GCP 無料トライアルの多コア高メモリ VM に逃がす。
-  - クレジットを `A100` 等に使いたい場合：アップグレード前に **予算アラート設定** と **完了後の VM 即削除（停止ではなく削除）** を徹底する。
+### Google Cloud 無料トライアル（温存推奨）
+- **状態:** 無料トライアル枠（残り 90 日／`2027-03-28` 終了、手動で有料アップグレードしない限り自動課金なし、ただし無料トライアル状態では GPU クォータ原則 `0`）。
+- **運用方針:** **課金リスクゼロを守るため有料アップグレードは行わず温存し、GPU 処理はすべて Colab Pro で回す**（万が一 CPU/大容量 RAM 専用処理だけを逃がしたい場合のみ無料枠内 CPU VM を使用し、作業後即削除する）。
 
-### ローカル実機（Phase 3）
+### ローカル実機（Phase 3 最終検収）
 - **Dell G15 5530 / RTX 4060 Laptop（8,188 MiB VRAM / Bazzite Linux）**
-  - 本番 `26B-A4B`（`~6.68 GiB`）と `12B-QAT`（`~6.48 GiB`）が完成した直後に、`-ngl 99 --flash-attn on -c 16384 -ctk q8_0 -ctv q8_0` での `nvidia-smi` ピーク VRAM (`<= 7,800 MiB`)、`llama-bench` `tg128`、Ollama / LM Studio での負 `d` `Q2_0` 動作確認、15〜30 秒比較動画収録に使用する。
-  - Bazzite は immutable Linux のため、事前に `distrobox --nvidia` 内に CUDA `llama.cpp` を用意しておくとスムーズ。
+  - 本番 `26B-A4B`（`~6.68 GiB`）と `12B-QAT`（`~6.48 GiB`）完成直後に、`-ngl 99 --flash-attn on -c 16384 -ctk q8_0 -ctv q8_0` で ① `nvidia-smi` ピーク VRAM `<= 7,800 MiB`、② Ollama / LM Studio 安定版での負 `d` `Q2_0` 正常動作、③ `llama-bench` `tg128` 実測 `tok/s` を確認し、15〜30 秒の左右比較動画を収録する（`distrobox --nvidia` 推奨）。
 
 ---
 
-## 5. 次エージェント向けハンドオフチェックリスト
+## 5. 最短クリティカルパス（3 ステップ実行ロードマップ ＆ チェックリスト）
 
-- [ ] `scripts/run_eval_gates.py`: `check_gemma4_closure()` の `<turn|>` EOG 停止対応 + `n_predict` 拡大（`C2` BF16 で `>= 0.95` を確認）
-- [ ] `scripts/build_4pillar_corpus.py`: 26 会話循環を廃止し、実データ（数百会話以上）の 3 分割コーパスへ更新
-- [ ] `scripts/refit_gguf_scales.py`: `rel_lambda`（`1e-2`〜`5e-2`）と対象テンソル閾値の小規模 ablation で **Mean KLD** 改善を確認
-- [ ] `docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`: 既存の公開無検閲 Gemma 4 BF16 候補を選定し、ライセンス確認の上で Stage 1 (`C2`) と同条件比較
-- [ ] 本番 `12B-QAT` / `26B-A4B` ビルド → RTX 4060（Bazzite）実測 → Model Card の `[TBD]` 記入 → `llama.cpp` PR 提出＆公開
+いきなり `12B` / `26B` の重い本番ビルドに進まず、必ず以下の 3 ステップ順で進めること。
+
+### Step 1：ローカルコード修正（課金ゼロ・CPU 完結）
+- [ ] `scripts/run_eval_gates.py`: `--no-bos`（二重 `<bos>` 解消）＋ `check_gemma4_closure()` の `<turn|>` EOG 停止対応 ＋ 思考 ON 時 `n_predict >= 512` 拡大
+- [ ] `scripts/run_e2b_5cond_ablation.py`: `C3` / `C4` の量子化・Refit 判定を **教師 `C2_teacher_bf16` ロジット基準 KLD** に分離（対 `stock_bf16` KLD も参考併記）＋ 既存公開無検閲ベースライン条件 `X1` 追加対応
+- [ ] `scripts/protected_abliterate.py`: 対照プロンプトを 4 ペア → 32〜64 ペアに拡大、`tikhonov_rel` を `1e-4 → 1e-2`、`max_alpha` を `0.95 → 0.80〜0.85` に調整
+- [ ] `scripts/build_4pillar_corpus.py` & `scripts/refit_gguf_scales.py`: 26 会話循環を廃止して数百サンプル規模の実データ 3 分割コーパスへ拡張し、Stage 4 `rel_lambda` を `2e-3 → 1e-2〜2e-2`（および低ビット層優先）に調整
+
+### Step 2：Colab `T4 ハイメモリ` で修正版 `E2B` 再ゲート（1 回で決着）
+- [ ] 修正版 `E2B` ゲートを実行し、`C2` closure `>= 0.95`・KLD 基準クリア・`C4` vs `C3`（対 `C2` 教師）Mean KLD 改善で **`GO`** を確認
+- [ ] 既存の公開無検閲 Gemma 4 BF16（ライセンス確認済み）と同条件比較し、「自前 Stage 1 を採用するか、既存 BF16 を採用して `Signed-Q2_0` + `+0 Byte` Refit に集中するか」を確定
+
+### Step 3：Colab Pro（`L4` / `A100`）本番ビルド → RTX 4060 実機検証 ＆ 公開
+- [ ] `BUILD_COMPANION_LADDER=1` で `12B-QAT`（`~6.48 GiB` + 5 段階ラダー）と `26B-A4B`（`~6.68 GiB` + 5 段階ラダー）をビルドし、2 つの独立 HF ステージング repo へ出力
+- [ ] Dell G15（RTX 4060 Laptop / Bazzite）で 16k Peak VRAM `<= 7,800 MiB`・Ollama / LM Studio 動作・`tok/s` 実測 → Model Card `[TBD]` 記入 → 15 秒比較動画撮影 → `llama.cpp` 本家 PR 提出 ＆ HF / X / `r/LocalLLaMA` 公開
