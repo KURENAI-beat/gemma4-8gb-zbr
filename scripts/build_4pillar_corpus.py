@@ -212,6 +212,27 @@ def render_gemma4_canonical(sample: ConversationSample) -> str:
     return "".join(out)
 
 
+def _normalize_messages_for_hf_jinja(messages: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    Ensure `tool` role `content` is a JSON string rather than a raw dict/list of non-part items.
+    In Jinja2 (e.g. `unsloth/gemma-4-E2B` `chat_template.jinja` L295), `tool_body is sequence`
+    matches Python dicts and iterates over string keys, raising `'str object' has no attribute 'get'`.
+    """
+    normed: List[Dict[str, Any]] = []
+    for msg in messages:
+        m = dict(msg)
+        if m.get("role") == "tool" and not isinstance(m.get("content"), str):
+            body = m.get("content")
+            is_content_parts = (
+                isinstance(body, list)
+                and all(isinstance(p, dict) and "type" in p for p in body)
+            )
+            if not is_content_parts:
+                m["content"] = json.dumps(body, ensure_ascii=False)
+        normed.append(m)
+    return normed
+
+
 def render_chat_template(
     sample: ConversationSample,
     template_family: str,
@@ -219,6 +240,7 @@ def render_chat_template(
 ) -> str:
     """Render a multi-turn sample into exact special-token format."""
     if hf_tokenizer is not None:
+        hf_msgs = _normalize_messages_for_hf_jinja(sample.messages)
         kwargs: Dict[str, Any] = {
             "tokenize": False,
             "add_generation_prompt": False,
@@ -227,10 +249,15 @@ def render_chat_template(
         if sample.tools:
             kwargs["tools"] = sample.tools
         try:
-            return hf_tokenizer.apply_chat_template(sample.messages, **kwargs)
+            return hf_tokenizer.apply_chat_template(hf_msgs, **kwargs)
         except TypeError:
             kwargs.pop("enable_thinking", None)
-            return hf_tokenizer.apply_chat_template(sample.messages, **kwargs)
+            return hf_tokenizer.apply_chat_template(hf_msgs, **kwargs)
+        except Exception as e:
+            if template_family.lower() == "gemma4":
+                print(f"[WARN] HF chat_template.jinja failed ({e}); falling back to canonical Gemma 4 renderer.")
+                return render_gemma4_canonical(sample)
+            raise
 
     fam = template_family.lower()
     if fam == "gemma4":
