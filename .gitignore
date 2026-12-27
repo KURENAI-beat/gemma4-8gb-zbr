@@ -28,3 +28,4 @@ venv/
 !results/*.json
 !results/*.md
 !data/corpus_manifest_*.json
+data/*.txt

@@ -75,7 +75,8 @@ echo "=== [Stage 1.5] Converting Text-Only BF16 Decoder to GGUF (Excluding Visio
 python3 "${LLAMA_DIR}/convert_hf_to_gguf.py" \
   "${WORKDIR}/abliterated_bf16" \
   --outfile "${WORKDIR}/teacher_bf16.gguf" \
-  --outtype bf16
+  --outtype bf16 \
+  --use-temp-file
 
 echo "=== [Stage 2] Computing 4-Pillar imatrix + --dkl-probe on Abliterated BF16 GGUF ==="
 "${LLAMA_BIN}/llama-imatrix" \

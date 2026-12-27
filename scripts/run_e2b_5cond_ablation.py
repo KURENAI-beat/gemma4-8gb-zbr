@@ -178,6 +178,20 @@ def _run(cmd: List[str]) -> None:
     subprocess.run(cmd, check=True)
 
 
+def _convert_hf_to_gguf_atomic(py: str, conv_py: Path, hf_dir: Path, out_gguf: Path) -> None:
+    """Convert HF dir -> BF16 GGUF using `--use-temp-file` (prevents 12.7GB T4 RAM OOM) and atomic rename."""
+    tmp_out = out_gguf.with_name(out_gguf.name + ".converting.tmp")
+    if tmp_out.exists():
+        tmp_out.unlink()
+    try:
+        _run([py, str(conv_py), str(hf_dir), "--outfile", str(tmp_out), "--outtype", "bf16", "--use-temp-file"])
+        tmp_out.replace(out_gguf)
+    except Exception:
+        if tmp_out.exists():
+            tmp_out.unlink()
+        raise
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run 5-Condition (C0..C4) E2B Proxy GO/NO-GO Ablation.")
     parser.add_argument("--self-test", action="store_true")
@@ -229,12 +243,12 @@ def main() -> None:
     if not stock_bf16_gguf.exists():
         from huggingface_hub import snapshot_download
         stock_hf_dir = Path(snapshot_download(repo_id=args.hf_model, local_dir=str(work / "stock_hf")))
-        _run([py, str(conv_py), str(stock_hf_dir), "--outfile", str(stock_bf16_gguf), "--outtype", "bf16"])
+        _convert_hf_to_gguf_atomic(py, conv_py, stock_hf_dir, stock_bf16_gguf)
 
     base_logits = work / "stock_bf16_holdout.logits"
     ensure_base_logits_file(llama_bin, stock_bf16_gguf, holdout_txt, base_logits, ctx_size=512)
 
-    # C0: Stock BF16 -> Stock 2.60 bpw (no imatrix, upstream buggy Q2_0)
+    # C0: Stock BF16 -> Stock 2.60 bpw (no imatrix, upstream Q2_0)
     c0_gguf = work / "C0_stock_2p6bpw.gguf"
     if not c0_gguf.exists():
         _run([str(quant_bin), *stock_quant_args, str(stock_bf16_gguf), str(c0_gguf), "IQ2_XXS"])
@@ -252,7 +266,7 @@ def main() -> None:
             "--post-norm-mode", "none",
             "--out-dir", str(c1_hf_dir),
         ])
-        _run([py, str(conv_py), str(c1_hf_dir), "--outfile", str(c1_bf16_gguf), "--outtype", "bf16"])
+        _convert_hf_to_gguf_atomic(py, conv_py, c1_hf_dir, c1_bf16_gguf)
         _run([str(quant_bin), *stock_quant_args, str(c1_bf16_gguf), str(c1_gguf), "IQ2_XXS"])
 
     # C2: Audited Oblique Post-RMSNorm & Boundary-Protected BF16 + Stage 4 Activation Dump
@@ -270,7 +284,7 @@ def main() -> None:
             "--dump-activations", str(acts_npz),
             "--out-dir", str(c2_hf_dir),
         ])
-        _run([py, str(conv_py), str(c2_hf_dir), "--outfile", str(c2_gguf), "--outtype", "bf16"])
+        _convert_hf_to_gguf_atomic(py, conv_py, c2_hf_dir, c2_gguf)
 
     # Stage 2: 4-Pillar imatrix + --dkl-probe on C2
     imat_file = work / "c2_oblique.imatrix"
