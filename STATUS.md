@@ -1,0 +1,44 @@
+# STATUS.md — Live Multi-Agent Progress Board
+
+Last Updated: `2026-12-27` (by Antigravity Architect Agent)
+
+---
+
+## Current Phase: **Phase 2 — Proxy Gate (`E2B`) on Google Colab -> Production `12B-QAT` & `26B-A4B`**
+
+### Completed Milestones (`[x]`)
+- [x] **Hardware & Base Model Audit:** Locked pure Offload-0 (`<= 7,800 MiB` peak VRAM on 8,188 MiB RTX 4060 Laptop at 16k `q8_0` KV) targeting:
+  - **Proxy Gate:** `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`
+  - **Hero ② (Precision 8GB):** `google/gemma-4-12B-it-qat-q4_0-unquantized` (`~6.50 GiB`, 16k `q8_0` KV = `306.0 MiB`)
+  - **Hero ① (Speed/Viral 8GB):** `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` (`~6.68 GiB`, 16k `q8_0` KV = `191–276 MiB`, `100+ tok/s` target)
+- [x] **Gemma 4 Canonical Protocol Corpus Builder (`scripts/build_4pillar_corpus.py`):**
+  - Native `2026-07-09` Google `chat_template.jinja` tokens (`<|turn>`, `<|think|>`, `<|channel>thought ... <channel|>`, `<|tool_call>call:...<|"|>...<tool_call|>`).
+  - SHA-256 + 5-gram Jaccard (`< 0.65`, measured `0.2273`) 3-way split (`calibration` / `val_gate` / `eval_holdout`).
+- [x] **Stage 1 Oblique Post-Norm Abliterator (`scripts/protected_abliterate.py`):**
+  - Common-mode centered dynamic SVD rank ($\eta = 0.85$) + $\rho_{\ell,1} \ge 0.75$ cosine collision guard (`0.530 -> 0.997` auto-recovery).
+  - **Tikhonov-Regularized Oblique Similarity Projection** eliminating Trifero Lab's symmetric post-RMSNorm crosstalk (`21.14% -> 0.0082%`, $2,570\times$ reduction) while removing `99.976%` of branch refusal energy.
+  - Strict exclusion of MoE routed experts (`experts.*`), routers, tied embeddings, Vision/Audio towers, and E2B/E4B PLE (`per_layer_*`).
+- [x] **Stage 4 `+0 Byte` GGUF Refitter & `Signed-Q2_0` ALS Encoder (`scripts/refit_gguf_scales.py`):**
+  - `0.0 ULP` bit-exactness verified via `gcc` against upstream `ggml-quants.c` across all 10 native formats (`Q2_0, Q4_0, Q8_0, IQ4_NL, IQ4_XS, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K`).
+  - **Pass 0 (`--reencode-q2-0`):** Vectorized 12-seed Signed-`d` 4-level `imatrix` ALS encoder fixing `llama.cpp` Issue #34834 (`d = amax` 80% zero-collapse bug): cuts `Q2_0` NMSE `0.5143 -> 0.1231` (`-76.07%`, SQNR `2.89 -> 9.10 dB`).
+  - **Pass 1 & 2:** Target-activation drift-damped ($\beta = 0.40$) sublayer-sequential MLP refit + $2K \times 2K$ `(d, dmin)` NNLS-Ridge + 3D MoE per-expert routed refit with `M_e >= 48` low-sample skip gate + disjoint `fit/val` monotonicity gate (`-85.52%` total 2-bit GeGLU `ne[0]=704` block MSE drop vs stock `llama-quantize`).
+
+---
+
+### Next Action Queue (`[ ]`)
+
+1. **[ ] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` Step 1–4):**
+   - Execute `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
+   - Commit `results/e2b_gate_report.json` & `.md` to this repo.
+   - **GO Gate Criteria:** `C2` refusal `<= 5%` & harmless KLD `<= 0.045`; `C3` `<channel|>` + `<turn|>` closure `>= 95%` & `<|tool_call>` syntax `> C1`; `C4` untouched holdout KLD `-5%+` better than `C3` with exact `0 Byte` delta.
+2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB`) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + `Q4_K_M` companion):**
+   - Run `recipes/run_full_pipeline.sh --target 12b_qat` and `--target 26b_moe`.
+   - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.
+   - Export GGUFs to Google Drive / private HF staging repo; commit `results/colab_12b_kld.json` and `results/colab_26b_kld.json`.
+3. **[ ] [Local RTX 4060 Laptop Agent] Silicon Verification & 15s Side-by-Side Video:**
+   - Pull the `6.68 GiB` 26B GGUF and `6.50 GiB` 12B GGUF onto Dell G15 (`8,188 MiB` VRAM).
+   - Run `scripts/run_eval_gates.py` at `-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99` and confirm `nvidia-smi` peak `<= 7,800 MiB`, `tg128 >= 100 tok/s` (26B) / `>= 30 tok/s` (12B), and test load in latest Ollama (`v0.40.26+`) & LM Studio.
+   - Record 15–30s split-screen video (`9.24 GiB UD-IQ2_XXS @ ~12 tok/s` vs `6.68 GiB Ours @ 110+ tok/s`).
+4. **[ ] [Upstream / Launch Agent] Upstream `llama.cpp` PR & Coordinated HF + GitHub + `r/LocalLLaMA` + X Release:**
+   - Submit standalone C PR to `ggml-org/llama.cpp` fixing `quantize_q2_0` (`Signed-d 4-level + imatrix`).
+   - Publish public CLI repo + English-first HF Model Cards (`base_model:` linked) + bilingual X / `r/LocalLLaMA` posts.

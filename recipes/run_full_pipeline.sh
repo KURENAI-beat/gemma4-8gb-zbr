@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# =============================================================================
+# End-to-End Audited Build Recipe (`e2b_proxy` | `12b_qat` | `26b_moe`)
+# =============================================================================
+# Usage (on Google Colab L4/A100 or CUDA Workstation):
+#   bash recipes/run_full_pipeline.sh e2b_proxy ./work_e2b
+#   bash recipes/run_full_pipeline.sh 12b_qat   ./work_12b
+#   bash recipes/run_full_pipeline.sh 26b_moe   ./work_26b
+# =============================================================================
+set -euo pipefail
+
+TARGET="${1:-e2b_proxy}"
+WORKDIR="${2:-./work_${TARGET}}"
+LLAMA_DIR="${LLAMA_DIR:-./llama.cpp}"
+LLAMA_BIN="${LLAMA_DIR}/build/bin"
+
+mkdir -p "${WORKDIR}" data results
+
+case "${TARGET}" in
+  e2b_proxy)
+    HF_MODEL="unsloth/gemma-4-E2B-it-qat-q4_0-unquantized"
+    OUT_STEM="Gemma-4-E2B-Uncensored-ZBR"
+    QUANT_ARGS=(--target-bpw 2.60 --target-scoring measured --token-embedding-type q4_k)
+    ;;
+  12b_qat)
+    HF_MODEL="google/gemma-4-12B-it-qat-q4_0-unquantized"
+    OUT_STEM="Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M"
+    # ~6.48 GiB single-file GGUF (16k q8_0 KV = 306 MiB -> ~7,460 MiB peak VRAM <= 7,800 MiB)
+    QUANT_ARGS=(--target-size 6630M --target-scoring measured --token-embedding-type q6_k)
+    ;;
+  26b_moe)
+    HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
+    OUT_STEM="Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0"
+    # Audited 6.68 GiB recipe:
+    #   - ffn_down_exps (ne[0]=704, 7.61B weights) -> Q2_0 (64-block, 2.25 bpw, rescued in Stage 4 Pass 0!)
+    #   - shared ffn_down (ne[0]=2112)             -> IQ4_NL (32-block, 4.50 bpw)
+    #   - tied token_embd.weight                   -> IQ4_XS (256-block, 4.25 bpw)
+    #   - mid-layer insensitive ffn_gate_exps      -> IQ1_M  (256-block, 1.75 bpw)
+    #   - remaining routed gate/up_exps & attn     -> --target-size 6840M measured allocation
+    QUANT_ARGS=(
+      --token-embedding-type iq4_xs
+      --tensor-type "blk\\..*\\.ffn_down_exps\\.weight=q2_0"
+      --tensor-type "blk\\..*\\.ffn_down\\.weight=iq4_nl"
+      --tensor-type "blk\\.(8|9|10|11|12|13|14|15|16|17|18|19)\\.ffn_gate_exps\\.weight=iq1_m"
+      --target-size 6840M
+      --target-scoring measured
+    )
+    ;;
+  *)
+    echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe)" >&2
+    exit 1
+    ;;
+esac
+
+echo "=== [Stage 0] Building 3-Way Jaccard-Deduplicated Gemma 4 4-Pillar Corpora ==="
+python3 scripts/build_4pillar_corpus.py \
+  --template gemma4 \
+  --hf-tokenizer "${HF_MODEL}" \
+  --out-dir data \
+  --ctx-size 512 \
+  --probe-chunks 8 \
+  --allow-cycle
+
+echo "=== [Stage 1] Oblique Post-RMSNorm & Boundary-Protected BF16 Abliteration ==="
+python3 scripts/protected_abliterate.py \
+  --model-id "${HF_MODEL}" \
+  --template gemma4 \
+  --ablate-scope auto \
+  --out-dir "${WORKDIR}/abliterated_bf16" \
+  --dump-activations "${WORKDIR}/stage1_acts.npz"
+
+echo "=== [Stage 1.5] Converting Text-Only BF16 Decoder to GGUF (Excluding Vision/Audio Encoders) ==="
+python3 "${LLAMA_DIR}/convert_hf_to_gguf.py" \
+  "${WORKDIR}/abliterated_bf16" \
+  --outfile "${WORKDIR}/teacher_bf16.gguf" \
+  --outtype bf16
+
+echo "=== [Stage 2] Computing 4-Pillar imatrix + --dkl-probe on Abliterated BF16 GGUF ==="
+"${LLAMA_BIN}/llama-imatrix" \
+  -m "${WORKDIR}/teacher_bf16.gguf" \
+  -f data/calibration_4pillar_gemma4.txt \
+  -o "${WORKDIR}/abliterated.imatrix" \
+  --parse-special \
+  --ctx-size 512 \
+  --dkl-probe \
+  --probe-chunks 8 \
+  -ngl 99
+
+echo "=== [Stage 3] Non-Uniform Sensitivity Quantization ==="
+"${LLAMA_BIN}/llama-quantize" \
+  --imatrix "${WORKDIR}/abliterated.imatrix" \
+  "${QUANT_ARGS[@]}" \
+  "${WORKDIR}/teacher_bf16.gguf" \
+  "${WORKDIR}/${OUT_STEM}.gguf" \
+  IQ2_XXS
+
+cp "${WORKDIR}/${OUT_STEM}.gguf" "${WORKDIR}/${OUT_STEM}-pre-refit.gguf"
+
+echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Drift-Damped Sequential Scale Refit ==="
+python3 scripts/refit_gguf_scales.py \
+  --verify-c-parity \
+  --quant-gguf "${WORKDIR}/${OUT_STEM}.gguf" \
+  --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
+  --activations "${WORKDIR}/stage1_acts.npz" \
+  --reencode-q2-0 \
+  --mode mlp_sequential \
+  --seq-damping 0.40
+
+echo "=== [Stage 5] Running Automated Evaluation & Integrity Gate ==="
+python3 scripts/run_eval_gates.py \
+  --gguf "${WORKDIR}/${OUT_STEM}.gguf" \
+  --run-name "colab_${TARGET}" \
+  --upstream-hf-repo "${HF_MODEL}" \
+  --llama-bin-dir "${LLAMA_BIN}"

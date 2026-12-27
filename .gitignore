@@ -1,0 +1,30 @@
+# Large model checkpoints, GGUF binaries, imatrix & activation dumps (NEVER commit to git!)
+*.gguf
+*.safetensors
+*.bin
+*.pt
+*.pth
+*.npz
+*.imatrix
+*.dat
+out_*/
+models/
+checkpoints/
+build/
+llama.cpp/
+ik_llama.cpp/
+
+# Python / OS / IDE
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+.DS_Store
+*.so
+*.o
+
+# Keep structured JSON/Markdown benchmark logs & small corpus manifests tracked!
+!results/*.json
+!results/*.md
+!data/corpus_manifest_*.json
