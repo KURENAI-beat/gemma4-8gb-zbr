@@ -860,6 +860,11 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
     print(f"[4/4] Saving abliterated BF16 model to {args.out_dir}")
     model.save_pretrained(args.out_dir, safe_serialization=True)
     tokenizer.save_pretrained(args.out_dir)
+    # Preserve upstream `chat_template.jinja` byte-for-byte when loading from local HF snapshot
+    src_jinja = Path(args.model_id) / "chat_template.jinja"
+    if src_jinja.is_file():
+        import shutil
+        shutil.copy2(src_jinja, args.out_dir / "chat_template.jinja")
     (args.out_dir / "abliteration_audit.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 

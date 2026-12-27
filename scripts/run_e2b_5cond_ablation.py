@@ -216,7 +216,9 @@ def main() -> None:
     imat_bin = llama_bin / "llama-imatrix"
     ggml_lib = find_ggml_cpu_shared_lib(llama_dir)
 
-    data_dir = REPO_ROOT / "data"
+    # Store generated corpora inside work dir so tracked data/corpus_manifest_gemma4.json stays clean for git pull/push
+    data_dir = work / "data"
+    data_dir.mkdir(parents=True, exist_ok=True)
     calib_txt = data_dir / "calibration_4pillar_gemma4.txt"
     holdout_txt = data_dir / "eval_holdout_4pillar_gemma4.txt"
 
@@ -231,43 +233,53 @@ def main() -> None:
         "--allow-cycle",
     ])
 
-    # Shared low-bit stress quant flags for E2B (~2.60 bpw + Q2_0 on ffn_down to exercise Signed-Q2_0 ALS & Sequential Refit!)
-    stock_quant_args = [
+    # Shared low-bit stress quant pins for E2B (~2.76 bpw total):
+    # - `token_embd.weight` protected at `q4_k`
+    # - `per_layer_token_embd.weight` (2.35B PLE table, ne[0]=8960 = 35*256) pinned to `q2_k`
+    #   so `--target-bpw 2.76` is reachable and apples-to-apples with stock `Q2_K` C0/C1!
+    # - `blk.*.ffn_down.weight` pinned to `q2_0` to exercise Signed-Q2_0 ALS & Sequential Refit!
+    base_pin_args = [
         "--token-embedding-type", "q4_k",
+        "--tensor-type", r"per_layer_token_embd\.weight=q2_k",
         "--tensor-type", r"blk\..*\.ffn_down\.weight=q2_0",
-        "--target-bpw", "2.60",
     ]
 
     # 1. Stock un-abliterated BF16 GGUF (for untouched reference holdout logits + C0)
+    stock_hf_dir = work / "stock_hf"
+    if not (stock_hf_dir / "config.json").exists():
+        from huggingface_hub import snapshot_download
+        stock_hf_dir = Path(snapshot_download(repo_id=args.hf_model, local_dir=str(stock_hf_dir)))
+
     stock_bf16_gguf = work / "stock_bf16.gguf"
     if not stock_bf16_gguf.exists():
-        from huggingface_hub import snapshot_download
-        stock_hf_dir = Path(snapshot_download(repo_id=args.hf_model, local_dir=str(work / "stock_hf")))
         _convert_hf_to_gguf_atomic(py, conv_py, stock_hf_dir, stock_bf16_gguf)
 
     base_logits = work / "stock_bf16_holdout.logits"
     ensure_base_logits_file(llama_bin, stock_bf16_gguf, holdout_txt, base_logits, ctx_size=512)
 
-    # C0: Stock BF16 -> Stock 2.60 bpw (no imatrix, upstream Q2_0)
+    # C0: Stock BF16 -> Stock ~2.76 bpw Q2_K + Q2_0 (no imatrix, upstream Q2_0)
     c0_gguf = work / "C0_stock_2p6bpw.gguf"
     if not c0_gguf.exists():
-        _run([str(quant_bin), *stock_quant_args, str(stock_bf16_gguf), str(c0_gguf), "IQ2_XXS"])
+        _run([str(quant_bin), *base_pin_args, str(stock_bf16_gguf), str(c0_gguf), "Q2_K"])
 
-    # C1: Naive Unprotected & Gain-Blind Abliteration -> Stock 2.60 bpw
+    # C1: Naive Unprotected & Gain-Blind Abliteration -> Stock ~2.76 bpw Q2_K + Q2_0 (no imatrix)
     c1_hf_dir = work / "c1_naive_bf16"
     c1_bf16_gguf = work / "C1_naive_bf16.gguf"
     c1_gguf = work / "C1_naive_2p6bpw.gguf"
     if not c1_gguf.exists():
         _run([
             py, str(SCRIPT_DIR / "protected_abliterate.py"),
-            "--model-id", args.hf_model,
+            "--model-id", str(stock_hf_dir),
             "--template", "gemma4",
             "--protected-rank", "0",
             "--post-norm-mode", "none",
             "--out-dir", str(c1_hf_dir),
         ])
         _convert_hf_to_gguf_atomic(py, conv_py, c1_hf_dir, c1_bf16_gguf)
-        _run([str(quant_bin), *stock_quant_args, str(c1_bf16_gguf), str(c1_gguf), "IQ2_XXS"])
+        _run([str(quant_bin), *base_pin_args, str(c1_bf16_gguf), str(c1_gguf), "Q2_K"])
+        # Free ~19 GB of temporary C1 BF16 artifacts now that C1 GGUF is quantized
+        shutil.rmtree(c1_hf_dir, ignore_errors=True)
+        c1_bf16_gguf.unlink(missing_ok=True)
 
     # C2: Audited Oblique Post-RMSNorm & Boundary-Protected BF16 + Stage 4 Activation Dump
     c2_hf_dir = work / "c2_oblique_bf16"
@@ -276,7 +288,7 @@ def main() -> None:
     if not c2_gguf.exists() or not acts_npz.exists():
         _run([
             py, str(SCRIPT_DIR / "protected_abliterate.py"),
-            "--model-id", args.hf_model,
+            "--model-id", str(stock_hf_dir),
             "--template", "gemma4",
             "--ablate-scope", "auto",
             "--post-norm-mode", "oblique",
@@ -285,6 +297,7 @@ def main() -> None:
             "--out-dir", str(c2_hf_dir),
         ])
         _convert_hf_to_gguf_atomic(py, conv_py, c2_hf_dir, c2_gguf)
+        shutil.rmtree(c2_hf_dir, ignore_errors=True)
 
     # Stage 2: 4-Pillar imatrix + --dkl-probe on C2
     imat_file = work / "c2_oblique.imatrix"
@@ -301,17 +314,18 @@ def main() -> None:
             "-ngl", "99",
         ])
 
-    # C3: Oblique + 4-Pillar --dkl-probe measured quant + Pass 0 Signed-Q2_0 imatrix ALS Rescue
+    # C3: Oblique + 4-Pillar --dkl-probe measured quant (~2.76 bpw matched to C0/C1) + Pass 0 Signed-Q2_0 imatrix ALS
     c3_gguf = work / "C3_oblique_dkl_signed_q2_0.gguf"
     if not c3_gguf.exists():
         _run([
             str(quant_bin),
             "--imatrix", str(imat_file),
-            *stock_quant_args,
+            *base_pin_args,
+            "--target-bpw", "2.76",
             "--target-scoring", "measured",
             str(c2_gguf),
             str(c3_gguf),
-            "IQ2_XXS",
+            "Q2_K",
         ])
         _run([
             py, str(SCRIPT_DIR / "refit_gguf_scales.py"),
