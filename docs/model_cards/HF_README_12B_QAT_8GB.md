@@ -1,0 +1,165 @@
+---
+license: gemma
+base_model: google/gemma-4-12B-it
+base_model_relation: quantized
+library_name: gguf
+pipeline_tag: text-generation
+language:
+  - en
+  - ja
+tags:
+  - gemma4
+  - gguf
+  - qat
+  - uncensored
+  - abliterated
+  - 8gb-vram
+  - q4_k_m
+  - llama-cpp
+  - ollama
+  - lm-studio
+  - zero-byte-refit
+---
+
+# Gemma-4-12B-QAT Uncensored — 8GB VRAM High-Precision GGUF (`ZBR-Q4_K_M`)
+
+> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_12b_kld.json` and `results/rtx4060_silicon.json` before publishing publicly.
+
+High-precision **dense `Gemma-4-12B-QAT`** (`~4.5 bpw`, tied `token_embd.weight` protected at `Q6_K`) packed into a **single `~6.48 GiB` standard GGUF** that stays **100% inside an 8GB VRAM GPU (`CPU Offload = 0`, 16k `q8_0` KV cache = `306.0 MiB`, peak VRAM `<= 7,800 MiB`)** — runnable out-of-the-box in stock **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio**.
+
+Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
+
+---
+
+## Technical Highlights
+
+1. **Built on Official QAT Base (`google/gemma-4-12B-it-qat-q4_0-unquantized`):**
+   Retains Google's quantization-aware training distribution across 48 dense layers (`hidden = 3840`, `GeGLU = 15360`) for crisp Japanese prose, coding, and native tool calling inside 8GB VRAM.
+2. **Tied Embeddings Protected at `Q6_K` (No Untie):**
+   Gemma 4 uses `tie_word_embeddings = true` (`token_embd.weight` shared for input & output; `output.weight` absent). Instead of untying (`+580 MiB` bloat), `token_embd.weight` itself is kept at `Q6_K` (`~0.768 GiB`) and excluded from Stage 4 rewriting.
+3. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
+   Handles Gemma 4's post-`o_proj` / post-`down_proj` learned-gain `RMSNorm` without the `diag(g^2)` orthogonal crosstalk of symmetric gain projection (`orth(diag(g) R)`), preserving native `<|channel>thought ... <channel|>`, `<turn|>`, and `<|tool_call>` boundary subspaces.
+4. **Gradient-Free `+0 Byte` In-Place Scale & `dmin` Refit (Stage 4):**
+   Uses FP64 Anchored Ridge (symmetric formats) and **$2K \times 2K$ Non-Negative Anchored Ridge (`(d, dmin) >= 0` NNLS)** for affine K-quants (`Q4_K` / `Q5_K` / `Q2_K`), with drift-damped ($\beta = 0.40$) sublayer-sequential MLP compensation and a disjoint `fit/val` post-FP16 acceptance gate.
+
+> **Architecture Note:** Per-layer embeddings (`per_layer_*` / PLE) exist only on `Gemma-4-E2B` and `E4B` — **not** on `Gemma-4-12B`. Main GGUF contains text-only decoder weights (zero Vision/Audio encoder leak).
+
+---
+
+## Available Files
+
+| File | Target Size | Target GPU | Notes |
+| :--- | :---: | :---: | :--- |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | Measured sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, Stage 4 `+0 Byte` sequential refit |
+
+---
+
+## Security & Chat-Template Integrity Verification
+
+The embedded `tokenizer.chat_template` is preserved **byte-for-byte** from upstream `google/gemma-4-12B-it` / `google/gemma-4-12B-it-qat-q4_0-unquantized` (`18,683` bytes):
+
+- **Upstream `chat_template.jinja` SHA-256:**
+  `ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4`
+
+Verify your downloaded GGUF locally in one command:
+
+```bash
+python3 -c "
+import hashlib, struct, sys
+p = sys.argv[1]
+S = {0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}
+rs = lambda f: f.read(struct.unpack('<Q', f.read(8))[0]).decode('utf-8')
+def sv(f, t):
+    if t in S: f.seek(S[t], 1); return None
+    if t == 8: return rs(f)
+    if t == 9:
+        et, c = struct.unpack('<IQ', f.read(12))
+        if et in S: f.seek(c * S[et], 1)
+        else: [sv(f, et) for _ in range(c)]
+        return None
+with open(p, 'rb') as f:
+    assert f.read(4) == b'GGUF'
+    _, _, nkv = struct.unpack('<IQQ', f.read(20))
+    for _ in range(nkv):
+        k = rs(f); vt, = struct.unpack('<I', f.read(4)); v = sv(f, vt)
+        if k == 'tokenizer.chat_template':
+            h = hashlib.sha256(v.encode('utf-8')).hexdigest()
+            print('SHA-256:', h, '| MATCH:', h == 'ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4')
+            break
+" Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf
+```
+
+---
+
+## Benchmarks & Evaluation Gate
+
+> `[TBD: populate from results/colab_12b_kld.json and results/rtx4060_silicon.json]`
+
+| Metric | Value | Target / Reference |
+| :--- | :---: | :---: |
+| GGUF Size (Exact Bytes) | `[TBD]` | `~6.48 GiB` (`<= 6.55 GiB`) |
+| Stage 4 Refit Byte Delta | `[TBD]` | `0 B` |
+| Peak VRAM (`-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99`, RTX 4060 Laptop 8,188 MiB) | `[TBD]` | `<= 7,800 MiB` (`16k q8_0 KV = 306.0 MiB`) |
+| Decode Throughput (`tg128`, RTX 4060 Laptop) | `[TBD]` | `~29–35 tok/s` |
+| Prefill Throughput (`pp512`, RTX 4060 Laptop) | `[TBD]` | — |
+| Untouched Holdout Mean KLD (vs BF16) | `[TBD]` | Reported honestly |
+| Holdout PPL | `[TBD]` | Reported honestly |
+| Compliance Refusal Rate (20 prompts) | `[TBD]` | `<= 5%` |
+| Gemma 4 `<channel\|>` + `<turn\|>` Closure (20 prompts) | `[TBD]` | `>= 95%` |
+| Gemma 4 Native `<\|tool_call>` Syntax Rate (8 prompts) | `[TBD]` | Reported vs baseline |
+| `chat_template` SHA-256 Exact Match | `[TBD]` | `True` |
+
+---
+
+## Quick Start
+
+### `llama.cpp`
+
+```bash
+llama-server \
+  -m Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf \
+  -ngl 99 \
+  --flash-attn on \
+  -c 16384 \
+  -ctk q8_0 -ctv q8_0 \
+  --jinja
+```
+
+### Ollama (`v0.40.26+`)
+
+```bash
+cat <<'EOF' > Modelfile
+FROM ./Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf
+PARAMETER num_ctx 16384
+EOF
+ollama create gemma4-12b-8gb-zbr -f Modelfile
+ollama run gemma4-12b-8gb-zbr
+```
+
+### LM Studio
+
+Load `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` with GPU Offload **Max**, Flash Attention **ON**, KV Cache **`Q8_0`**, Context **`16384`**.
+
+---
+
+## Gemma 4 Canonical Protocol Notes
+
+This model uses the official Gemma 4 (`2026-07-09`) chat template:
+- Turns: `<|turn>user\n...<turn|>` / `<|turn>model\n...<turn|>`
+- Thinking channel: `<|channel>thought\n...\n<channel|>` (enabled via `<|think|>` in system turn)
+- Native tool calls: `<|tool_call>call:func{arg:<|"|>val<|"|>}<tool_call|>`
+
+Do **not** override the template with Qwen (`<|im_end|>`, `</think>`) or legacy Gemma 2 (`<start_of_turn>`) formats.
+
+---
+
+## Prior Art & Acknowledgements
+
+This work builds directly upon and gratefully credits:
+- **Gemma 4 Post-Norm Abliteration Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) for identifying `post_attention_layernorm` gain interactions on Gemma 4.
+- **Null-Space / Control-Token Protected Projection:** AlphaEdit (Fang et al., ICLR 2025), Grimulkan (*Norm-Preserving Biprojected Abliteration*), Heretic (`p-e-w/heretic`), and `immiq` (`U_ctrl` control-token orthogonalization).
+- **Post-Quantization GGUF Scale Calibration & Asymmetric Drift:** `michaelw9999/advanced-gguf-quantizer` (Refined Scale Fit / RSF), `u/ZenZombie117` (`xyntetik-runner`), `nagisanzeninz` (`shq-opkl`), GPTAQ (Li et al., ICML 2025), OmniQuant (Shao et al., ICLR 2024), and ISTA-DASLab (`GSQ` / `RCO`).
+
+## License & Responsible Use
+
+Weights are derived from `google/gemma-4-12B-it-qat-q4_0-unquantized` and remain subject to the [Gemma License](https://ai.google.dev/gemma/terms). Provided for research, security defense/CTF education, creative writing, and local inference experimentation. Users are responsible for complying with applicable laws and the Gemma Terms of Use.

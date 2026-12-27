@@ -30,7 +30,12 @@ An end-to-end, mathematically audited pipeline for building **100% 8GB-VRAM resi
 ├── AGENTS.md                        # Mandatory coordination manual & 7 technical invariants for all AI agents
 ├── STATUS.md                        # Live multi-agent checklist & handoff status board
 ├── docs/
-│   └── HANDOFF_AND_AUDIT_LOG.md     # Complete mathematical derivations, 3 audit rounds, VRAM tables & launch plan
+│   ├── HANDOFF_AND_AUDIT_LOG.md     # Complete mathematical derivations, 3 audit rounds, VRAM tables & launch plan
+│   ├── UPSTREAM_LLAMA_CPP_Q2_0_PR.md # Ready-to-submit upstream llama.cpp PR writeup (Issue #34834)
+│   └── model_cards/                 # English-first Hugging Face Model Card templates (26B-A4B & 12B-QAT)
+├── patches/
+│   ├── llama_cpp_q2_0_signed_als.patch # Standalone ggml-quants.c patch fixing Q2_0 zero-collapse & imatrix
+│   └── test_q2_0_signed_als.c       # Self-contained C11 unit test & Gemma-4 [2816, 704] benchmark
 ├── scripts/
 │   ├── build_4pillar_corpus.py      # Gemma 4 canonical protocol 4-pillar corpus builder (3-way Jaccard-deduped split)
 │   ├── protected_abliterate.py      # Stage 1: Oblique post-RMSNorm & boundary-protected BF16 abliterator

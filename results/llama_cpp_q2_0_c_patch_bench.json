@@ -1,0 +1,43 @@
+{
+  "status": "PASSED",
+  "target_shape": "Gemma-4-26B-A4B ffn_down_exps single expert [2816, 704]",
+  "num_weights": 1982464,
+  "num_q2_0_blocks": 30976,
+  "zero_block_unit_test": "PASSED",
+  "upstream_buggy_q2_0": {
+    "nmse": 0.512903,
+    "sqnr_db": 2.8996,
+    "weighted_nmse": 0.513495,
+    "neg_d_share": 0.0000,
+    "zero_share": 0.7946,
+    "level_hist": [0.1030, 0.7946, 0.1024, 0.0000],
+    "encode_ms": 3.227,
+    "throughput_mb_s": 2343.51
+  },
+  "patched_signed_als_unweighted": {
+    "nmse": 0.123037,
+    "sqnr_db": 9.0996,
+    "weighted_nmse": 0.123260,
+    "neg_d_share": 0.5054,
+    "zero_share": 0.3856,
+    "level_hist": [0.2932, 0.3856, 0.2391, 0.0821],
+    "encode_ms": 94.727,
+    "throughput_mb_s": 79.83
+  },
+  "patched_signed_als_imatrix_weighted": {
+    "nmse": 0.137104,
+    "sqnr_db": 8.6295,
+    "weighted_nmse": 0.103160,
+    "neg_d_share": 0.5058,
+    "zero_share": 0.3718,
+    "level_hist": [0.3028, 0.3718, 0.2354, 0.0899],
+    "encode_ms": 118.746,
+    "throughput_mb_s": 63.69
+  },
+  "improvements": {
+    "unweighted_nmse_reduction_pct": 76.01,
+    "unweighted_sqnr_gain_db": 6.20,
+    "imatrix_weighted_nmse_reduction_vs_upstream_pct": 79.91,
+    "imatrix_vs_unweighted_patched_weighted_nmse_drop_pct": 16.31
+  }
+}

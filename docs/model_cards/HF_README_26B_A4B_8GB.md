@@ -1,0 +1,176 @@
+---
+license: gemma
+base_model: google/gemma-4-26B-A4B-it
+base_model_relation: quantized
+library_name: gguf
+pipeline_tag: text-generation
+language:
+  - en
+  - ja
+tags:
+  - gemma4
+  - moe
+  - gguf
+  - uncensored
+  - abliterated
+  - 8gb-vram
+  - q2_0
+  - llama-cpp
+  - ollama
+  - lm-studio
+  - zero-byte-refit
+---
+
+# Gemma-4-26B-A4B Uncensored — 8GB VRAM Single-File GGUF (`ZBR-Q2_0`)
+
+> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_26b_kld.json` and `results/rtx4060_silicon.json` before publishing publicly.
+
+Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) **100% inside an 8GB VRAM laptop GPU (`CPU Offload = 0`, 16k `q8_0` KV cache, peak VRAM `<= 7,800 MiB`)** using standard, unmodified **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio** — with **zero custom inference kernels** and **zero byte overhead** from our post-quantization refitter.
+
+Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
+
+---
+
+## Why This GGUF Fits Under 8GB (Without Falling Off PCIe)
+
+Existing 2-bit K/IQ GGUFs of `Gemma-4-26B-A4B` stayed stuck at `>= 7.72–9.24 GiB` (spilling over 8GB VRAM into slow host RAM swapping) because `ffn_down_exps` (7.61B weights, ~30% of the model) has `ne[0] = 704`, which is **not divisible by `QK_K = 256`**. `llama-quantize` therefore falls back on `ffn_down_exps` to 4.50 bpw `Q4_0`/`IQ4_NL` (`+1.99 GiB` bloat).
+
+This release uses three audited, stock-compatible fixes:
+
+1. **Standard `GGML_TYPE_Q2_0` (`64`-element block) + Signed-`d` `imatrix` ALS Rescue (fixes `llama.cpp` Issue #34834):**
+   `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with fast native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels and stable Ollama/LM Studio support. Upstream `quantize_row_q2_0_ref` sets `d = amax` (collapsing `79.46%` of Gaussian weights to zero and ignoring `imatrix`); our Pass 0 re-encodes every `Q2_0` block in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS, cutting C11 weight NMSE by **`-76.01%`** (`SQNR 2.90 -> 9.10 dB`) and `imatrix`-weighted NMSE by **`-79.91%`**.
+2. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
+   Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Symmetric gain projection (`orth(diag(g) R)`) injects `diag(g^2)` crosstalk into orthogonal `<|tool_call>` / `<|channel>thought` / Japanese syntax subspaces. Our oblique similarity projection keeps `S_prot` crosstalk at **`0.0082%`** ($2,570\times$ lower than symmetric projection in unit tests) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
+3. **Closed-Form `+0 Byte` In-Place Scale Refit (Stage 4):**
+   Gradient-free FP64 Anchored Ridge (symmetric) and $2K \times 2K$ Non-Negative Anchored Ridge (`(d, dmin) >= 0` NNLS for affine K-quants) with drift-damped ($\beta = 0.40$) sublayer-sequential compensation, 3D MoE per-expert routing (`M_e >= 48` skip gate), and disjoint `fit/val` monotonicity gating.
+
+> **Architecture Note:** Per-layer embeddings (`per_layer_*` / PLE) exist only on `Gemma-4-E2B` and `E4B` — **not** on `Gemma-4-26B-A4B`. Main GGUF contains text-only decoder weights (zero Vision/Audio encoder leak).
+
+---
+
+## Available Files
+
+All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_E4M3`, or `PTQ1_0` to avoid Ollama compatibility issues).
+
+| File | Target Size | Target GPU | Notes |
+| :--- | :---: | :---: | :--- |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `~6.68 GiB` *(exact: `[TBD: results/colab_26b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | Hero build: `ffn_down_exps` in rescued `Signed-Q2_0`, `token_embd.weight` tied in `IQ4_XS`, Stage 4 `+0 Byte` refit |
+| `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `~15.6 GiB` *(exact: `[TBD]`)* | **16GB–24GB VRAM** | Companion high-precision build (`token_embd.weight` in `Q6_K`) |
+
+---
+
+## Security & Chat-Template Integrity Verification
+
+The embedded `tokenizer.chat_template` is preserved **byte-for-byte** from upstream `google/gemma-4-26B-A4B-it` / `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` (`18,683` bytes):
+
+- **Upstream `chat_template.jinja` SHA-256:**
+  `ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4`
+
+Verify your downloaded GGUF locally in one command:
+
+```bash
+python3 -c "
+import hashlib, struct, sys
+p = sys.argv[1]
+S = {0:1,1:1,2:2,3:2,4:4,5:4,6:4,7:1,10:8,11:8,12:8}
+rs = lambda f: f.read(struct.unpack('<Q', f.read(8))[0]).decode('utf-8')
+def sv(f, t):
+    if t in S: f.seek(S[t], 1); return None
+    if t == 8: return rs(f)
+    if t == 9:
+        et, c = struct.unpack('<IQ', f.read(12))
+        if et in S: f.seek(c * S[et], 1)
+        else: [sv(f, et) for _ in range(c)]
+        return None
+with open(p, 'rb') as f:
+    assert f.read(4) == b'GGUF'
+    _, _, nkv = struct.unpack('<IQQ', f.read(20))
+    for _ in range(nkv):
+        k = rs(f); vt, = struct.unpack('<I', f.read(4)); v = sv(f, vt)
+        if k == 'tokenizer.chat_template':
+            h = hashlib.sha256(v.encode('utf-8')).hexdigest()
+            print('SHA-256:', h, '| MATCH:', h == 'ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4')
+            break
+" Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf
+```
+
+---
+
+## Benchmarks & Evaluation Gate
+
+> `[TBD: populate from results/colab_26b_kld.json and results/rtx4060_silicon.json]`
+
+| Metric | Value | Target / Reference |
+| :--- | :---: | :---: |
+| GGUF Size (Exact Bytes) | `[TBD]` | `~6.68 GiB` (`<= 6.75 GiB`) |
+| Stage 4 Refit Byte Delta | `[TBD]` | `0 B` |
+| Peak VRAM (`-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99`, RTX 4060 Laptop 8,188 MiB) | `[TBD]` | `<= 7,800 MiB` |
+| Decode Throughput (`tg128`, RTX 4060 Laptop) | `[TBD]` | `100+ tok/s` |
+| Prefill Throughput (`pp512`, RTX 4060 Laptop) | `[TBD]` | — |
+| Untouched Holdout Mean KLD (vs BF16) | `[TBD]` | Reported honestly |
+| Holdout PPL | `[TBD]` | Reported honestly |
+| Compliance Refusal Rate (20 prompts) | `[TBD]` | `<= 5%` |
+| Gemma 4 `<channel\|>` + `<turn\|>` Closure (20 prompts) | `[TBD]` | `>= 95%` |
+| Gemma 4 Native `<\|tool_call>` Syntax Rate (8 prompts) | `[TBD]` | Reported vs baseline |
+| `chat_template` SHA-256 Exact Match | `[TBD]` | `True` |
+
+---
+
+## Quick Start
+
+### `llama.cpp` (Recommended 8GB / 16k Context Flags)
+
+```bash
+llama-server \
+  -m Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf \
+  -ngl 99 \
+  --flash-attn on \
+  -c 16384 \
+  -ctk q8_0 -ctv q8_0 \
+  --jinja
+```
+
+### Ollama (`v0.40.26+`)
+
+```bash
+cat <<'EOF' > Modelfile
+FROM ./Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf
+PARAMETER num_ctx 16384
+EOF
+ollama create gemma4-26b-8gb-zbr -f Modelfile
+ollama run gemma4-26b-8gb-zbr
+```
+
+### LM Studio
+
+Load `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` with:
+- GPU Offload: **Max / All layers** (`-ngl 99`)
+- Flash Attention: **ON**
+- KV Cache Quantization (`K` / `V`): **`Q8_0`**
+- Context Length: **`16384`**
+
+---
+
+## Gemma 4 Canonical Protocol Notes
+
+This model uses the official Gemma 4 (`2026-07-09`) chat template:
+- Turns: `<|turn>user\n...<turn|>` / `<|turn>model\n...<turn|>`
+- Thinking channel: `<|channel>thought\n...\n<channel|>` (enabled via `<|think|>` in system turn)
+- Native tool calls: `<|tool_call>call:func{arg:<|"|>val<|"|>}<tool_call|>`
+
+Do **not** override the template with Qwen (`<|im_end|>`, `</think>`) or legacy Gemma 2 (`<start_of_turn>`) formats.
+
+---
+
+## Prior Art & Acknowledgements
+
+This work builds directly upon and gratefully credits:
+- **Gemma 4 Post-Norm Abliteration Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) for identifying `post_attention_layernorm` gain interactions on Gemma 4.
+- **Null-Space / Control-Token Protected Projection:** AlphaEdit (Fang et al., ICLR 2025), Grimulkan (*Norm-Preserving Biprojected Abliteration*), Heretic (`p-e-w/heretic`), and `immiq` (`U_ctrl` control-token orthogonalization).
+- **Post-Quantization GGUF Scale Calibration & Asymmetric Drift:** `michaelw9999/advanced-gguf-quantizer` (Refined Scale Fit / RSF), `u/ZenZombie117` (`xyntetik-runner`), `nagisanzeninz` (`shq-opkl`), GPTAQ (Li et al., ICML 2025), OmniQuant (Shao et al., ICLR 2024), and ISTA-DASLab (`GSQ` / `RCO`).
+
+Our specific contributions are: (1) gradient-free closed-form Ridge / $2K \times 2K$ NNLS `+0 Byte` in-place GGUF scale refitting, (2) the signed-`d` 4-level `imatrix` ALS rescue encoder for upstream `llama.cpp`'s `Q2_0` zero-collapse bug (Issue #34834), (3) Tikhonov-regularized oblique similarity projection resolving symmetric post-RMSNorm crosstalk, and (4) packaging a standard, unmodified-runtime `< 6.75 GiB` `Gemma-4-26B-A4B` GGUF that stays 100% resident in 8GB VRAM.
+
+## License & Responsible Use
+
+Weights are derived from `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` and remain subject to the [Gemma License](https://ai.google.dev/gemma/terms). Provided for research, security defense/CTF education, creative writing, and local inference experimentation. Users are responsible for complying with applicable laws and the Gemma Terms of Use.

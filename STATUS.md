@@ -26,6 +26,10 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
   - Verified upstream HF architectures (`Gemma4ForConditionalGeneration` on `E2B` / `26B-A4B`, `Gemma4UnifiedForConditionalGeneration` on `12B-QAT`) with Vision/Audio CPU-offload loader and single-pass GGUF-keyed post-abliteration activation + MoE `expert_indices` dumping in `scripts/protected_abliterate.py`.
   - Added native `llama-imatrix` GGUF (`<tensor>.in_sum2` / `.counts`, including 3D per-expert `[n_experts, 704]` weights) support and Gemma 4 fused `blk.{l}.ffn_gate_up_exps.weight` -> `blk.{l}.ffn_down_exps.weight` sequential 3D MoE refit + `.scale` immutability guard in `scripts/refit_gguf_scales.py` (9/9 decoder tensors refitted with `0` skips and `0 B` delta in E2E test).
   - Completed non-interactive `llama-completion -no-cnv --special` 20-prompt compliance, 20-prompt `<channel|>` + `<turn|>` closure, 8-prompt native `<|tool_call>` syntax, and `llama-perplexity --kl-divergence` holdout KLD evaluation in `scripts/run_eval_gates.py`, plus automated 5-condition (`C0..C4`) E2B GO/NO-GO runner `scripts/run_e2b_5cond_ablation.py`.
+- [x] **Upstream `llama.cpp` `Q2_0` Signed-ALS Patch & Launch Templates Prepared (`patches/`, `docs/`):**
+  - Created `patches/llama_cpp_q2_0_signed_als.patch` (verified `git apply --check -p1` exit `0` against upstream `ggml-org/llama.cpp/master/ggml/src/ggml-quants.c`) fixing Issue #34834 (`d = amax` zero-collapse + ignored `quant_weights` in `quantize_q2_0`) using `FLT_MAX` and zero format/kernel changes.
+  - Verified standalone C11 benchmark `patches/test_q2_0_signed_als.c` (`-O3 -std=c11 -Wall -Wextra -Werror`) on Gemma-4-26B-A4B `ffn_down_exps` `[2816, 704]` shape (`results/llama_cpp_q2_0_c_patch_bench.json`): unweighted NMSE `0.512903 -> 0.123037` (`-76.01%`, SQNR `2.90 -> 9.10 dB`, `d < 0` share `0.5054`), `imatrix`-weighted NMSE `0.513495 -> 0.103160` (`-79.91%` vs upstream, `-16.31%` vs unweighted patched).
+  - Drafted `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md` and English-first Hugging Face Model Card templates (`docs/model_cards/HF_README_26B_A4B_8GB.md`, `docs/model_cards/HF_README_12B_QAT_8GB.md`) pinned to verified upstream `chat_template.jinja` SHA-256 `ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4` (`18,683` B), with `[TBD]` placeholders for Colab/RTX 4060 measured numbers.
 
 ---
 
@@ -43,6 +47,5 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
    - Pull the `6.68 GiB` 26B GGUF and `6.50 GiB` 12B GGUF onto Dell G15 (`8,188 MiB` VRAM).
    - Run `scripts/run_eval_gates.py` at `-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99` and confirm `nvidia-smi` peak `<= 7,800 MiB`, `tg128 >= 100 tok/s` (26B) / `>= 30 tok/s` (12B), and test load in latest Ollama (`v0.40.26+`) & LM Studio.
    - Record 15–30s split-screen video (`9.24 GiB UD-IQ2_XXS @ ~12 tok/s` vs `6.68 GiB Ours @ 110+ tok/s`).
-4. **[ ] [Upstream / Launch Agent] Upstream `llama.cpp` PR & Coordinated HF + GitHub + `r/LocalLLaMA` + X Release:**
-   - Submit standalone C PR to `ggml-org/llama.cpp` fixing `quantize_q2_0` (`Signed-d 4-level + imatrix`).
-   - Publish public CLI repo + English-first HF Model Cards (`base_model:` linked) + bilingual X / `r/LocalLLaMA` posts.
+4. **[ ] [Upstream / Launch Agent] Submit Upstream `llama.cpp` PR & Coordinated HF + GitHub + `r/LocalLLaMA` + X Release:**
+   - Patch, C11 benchmark, PR draft, and HF Model Card templates are ready (`patches/llama_cpp_q2_0_signed_als.patch`, `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`, `docs/model_cards/`). Fill in `[TBD]` metrics from Colab + RTX 4060 runs, run upstream `test-quantize-fns` / `test-backend-ops`, submit the live PR to `ggml-org/llama.cpp`, and publish HF + bilingual X / `r/LocalLLaMA` posts.

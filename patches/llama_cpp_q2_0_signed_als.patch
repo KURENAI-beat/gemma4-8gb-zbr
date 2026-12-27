@@ -1,0 +1,170 @@
+diff --git a/ggml/src/ggml-quants.c b/ggml/src/ggml-quants.c
+--- a/ggml/src/ggml-quants.c	2026-12-27 20:04:48
++++ b/ggml/src/ggml-quants.c	2026-12-27 20:04:48
+@@ -68,42 +68,109 @@
+     }
+ }
+ 
+-void quantize_row_q2_0_ref(const float * GGML_RESTRICT x, block_q2_0 * GGML_RESTRICT y, int64_t k) {
++static void quantize_block_q2_0_signed_als(
++    const float * GGML_RESTRICT xb,
++    block_q2_0 * GGML_RESTRICT yb,
++    const float * GGML_RESTRICT qw
++) {
+     static const int qk = QK2_0;
++    static const float seeds[12] = {
++        -0.74f, -0.60f, -0.50f, -0.42f, -0.34f, -0.27f,
++         0.27f,  0.34f,  0.42f,  0.50f,  0.60f,  0.74f,
++    };
++    static const int n_seeds = (int)(sizeof(seeds) / sizeof(seeds[0]));
++    static const int als_iters = 4;
+ 
+-    assert(k % qk == 0);
+-
+-    const int nb = k / qk;
+-
+-    for (int i = 0; i < nb; i++) {
+-        // Compute scale as max absolute value in the block
+-        float amax = 0.0f;
+-        for (int j = 0; j < qk; j++) {
+-            const float a = fabsf(x[i*qk + j]);
+-            if (a > amax) amax = a;
++    float amax = 0.0f;
++    for (int j = 0; j < qk; ++j) {
++        const float a = fabsf(xb[j]);
++        if (a > amax) {
++            amax = a;
+         }
+-        const float d = amax;
+-        const float id = d > 0.0f ? 1.0f / d : 0.0f;
++    }
+ 
+-        y[i].d = GGML_FP32_TO_FP16(d);
++    if (amax == 0.0f) {
++        yb->d = GGML_FP32_TO_FP16(0.0f);
++        memset(yb->qs, 0x55, sizeof(yb->qs)); // q = 1 -> ((1 - 1) * 0) = 0
++        return;
++    }
+ 
+-        // Clear quant bytes
+-        for (int j = 0; j < qk / 4; ++j) {
+-            y[i].qs[j] = 0;
++    float best_err = FLT_MAX;
++    ggml_fp16_t best_d16 = GGML_FP32_TO_FP16(0.0f);
++    uint8_t best_q[QK2_0];
++    for (int j = 0; j < qk; ++j) {
++        best_q[j] = 1;
++    }
++
++    for (int s = 0; s < n_seeds; ++s) {
++        float d = amax * seeds[s];
++        for (int it = 0; it < als_iters; ++it) {
++            const float id = fabsf(d) > 1e-20f ? 1.0f / d : 0.0f;
++            float num = 0.0f;
++            float den = 0.0f;
++            for (int j = 0; j < qk; ++j) {
++                const float w = xb[j];
++                const float u = qw ? (qw[j] > 1e-8f ? qw[j] : 1e-8f) : 1.0f;
++                int c = (int)roundf(w * id);
++                if (c < -1) c = -1;
++                if (c >  2) c =  2;
++                const float cf = (float)c;
++                num += u * w * cf;
++                den += u * cf * cf;
++            }
++            if (den > 1e-20f) {
++                d = num / den;
++            }
+         }
+ 
+-        // Encode 2-bit values: round(w/d) clamped to [-1, 2], then add 1
+-        // 00 (-1) = -scale, 01 (0) = 0, 10 (+1) = +scale, 11 (+2) = 2*scale
++        if (d >  65500.0f) d =  65500.0f;
++        if (d < -65500.0f) d = -65500.0f;
++
++        const ggml_fp16_t d16 = GGML_FP32_TO_FP16(d);
++        const float df = GGML_FP16_TO_FP32(d16);
++        const float idf = fabsf(df) > 1e-20f ? 1.0f / df : 0.0f;
++
++        float err = 0.0f;
++        uint8_t q_cand[QK2_0];
+         for (int j = 0; j < qk; ++j) {
+-            const float w = x[i*qk + j];
+-            int q = (int)roundf(w * id) + 1;
++            const float w = xb[j];
++            const float u = qw ? (qw[j] > 1e-8f ? qw[j] : 1e-8f) : 1.0f;
++            int q = (int)roundf(w * idf) + 1;
+             if (q < 0) q = 0;
+             if (q > 3) q = 3;
+-            const int byte_index = j / 4;
+-            const int bit_offset = (j % 4) * 2;
+-            y[i].qs[byte_index] |= ((uint8_t)q << bit_offset);
++            q_cand[j] = (uint8_t)q;
++            const float diff = w - (float)(q - 1) * df;
++            err += u * diff * diff;
+         }
++
++        if (err < best_err) {
++            best_err = err;
++            best_d16 = d16;
++            memcpy(best_q, q_cand, sizeof(best_q));
++        }
+     }
++
++    yb->d = best_d16;
++    for (int j = 0; j < qk / 4; ++j) {
++        yb->qs[j] = (uint8_t)(
++            best_q[4*j + 0] |
++            (best_q[4*j + 1] << 2) |
++            (best_q[4*j + 2] << 4) |
++            (best_q[4*j + 3] << 6)
++        );
++    }
++}
++
++void quantize_row_q2_0_ref(const float * GGML_RESTRICT x, block_q2_0 * GGML_RESTRICT y, int64_t k) {
++    static const int qk = QK2_0;
++
++    assert(k % qk == 0);
++
++    const int nb = k / qk;
++
++    for (int i = 0; i < nb; i++) {
++        quantize_block_q2_0_signed_als(x + i*qk, &y[i], NULL);
++    }
+ }
+ 
+ // reference implementation for deterministic creation of model files
+@@ -2118,6 +2185,23 @@
+         qrow += row_size;
+     }
+     return nrow * row_size;
++}
++
++static void quantize_row_q2_0_impl(
++    const float * GGML_RESTRICT x,
++    block_q2_0 * GGML_RESTRICT y,
++    int64_t n_per_row,
++    const float * GGML_RESTRICT quant_weights
++) {
++    assert(n_per_row % QK2_0 == 0);
++    const int64_t nb = n_per_row / QK2_0;
++    for (int64_t ib = 0; ib < nb; ++ib) {
++        quantize_block_q2_0_signed_als(
++            x + ib*QK2_0,
++            &y[ib],
++            quant_weights ? quant_weights + ib*QK2_0 : NULL
++        );
++    }
+ }
+ 
+ size_t quantize_q2_0(const float * GGML_RESTRICT src, void * GGML_RESTRICT dst, int64_t nrow, int64_t n_per_row, const float * quant_weights) {
+@@ -2128,7 +2212,7 @@
+     size_t row_size = ggml_row_size(GGML_TYPE_Q2_0, n_per_row);
+     char * qrow = (char *)dst;
+     for (int64_t row = 0; row < nrow; ++row) {
+-        quantize_row_q2_0_ref(src, (block_q2_0*)qrow, n_per_row);
++        quantize_row_q2_0_impl(src, (block_q2_0*)qrow, n_per_row, quant_weights);
+         src += n_per_row;
+         qrow += row_size;
+     }
