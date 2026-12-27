@@ -127,6 +127,7 @@ EXCLUDED_SUBSTRINGS = (
     "ffn_gate_inp",
     "per_layer_",
     "per_expert_scale",
+    ".scale",
     "_norm",
     ".bias",
 )
@@ -295,6 +296,65 @@ def load_unquantized_gguf_tensor(mm: mmap.mmap, info: GGUFTensorInfo) -> np.ndar
     n_cols = info.ne[0]
     n_rows = int(np.prod(info.ne[1:])) if len(info.ne) > 1 else 1
     return arr.reshape(n_rows, n_cols)
+
+
+def load_imatrix_importance(imatrix_path: Optional[Path]) -> Dict[str, np.ndarray]:
+    """
+    Load column importance weights `u_j = E[x_j^2]` from a `llama-imatrix` file:
+      - Modern GGUF v2/v3 `.imatrix` (`<tensor>.in_sum2` `[ne0, nmat]` & `<tensor>.counts` `[1, nmat]`):
+        returns 1D `[ne0]` for 2D weights (`nmat == 1`) and 2D `[n_experts, ne0]` per-expert
+        importance for 3D MoE weights (`nmat == n_experts`)!
+      - Legacy `.dat` binary imatrix fallback.
+    """
+    if imatrix_path is None or not imatrix_path.exists():
+        return {}
+
+    with imatrix_path.open("rb") as f:
+        magic = f.read(4)
+
+    out: Dict[str, np.ndarray] = {}
+    if magic == b"GGUF":
+        parsed = parse_gguf_file(imatrix_path)
+        with imatrix_path.open("rb") as f:
+            mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+            try:
+                for tname, tinfo in parsed.tensors.items():
+                    if not tname.endswith(".in_sum2"):
+                        continue
+                    base = tname[: -len(".in_sum2")]
+                    cnt_info = parsed.tensors.get(f"{base}.counts")
+                    sum2 = load_unquantized_gguf_tensor(mm, tinfo)  # [nmat, ne0]
+                    if cnt_info is not None:
+                        cnt = load_unquantized_gguf_tensor(mm, cnt_info).reshape(-1, 1)  # [nmat, 1]
+                        imp = np.where(cnt > 0.0, sum2 / np.maximum(cnt, 1.0), 1.0).astype(np.float32)
+                    else:
+                        imp = np.maximum(1e-8, sum2).astype(np.float32)
+                    out[base] = imp[0] if imp.shape[0] == 1 else imp
+            finally:
+                mm.close()
+        return out
+
+    # Legacy `.dat` format: int32 n_entries, then [int32 len, bytes name, int32 ncall, int32 nval, float32[nval]]
+    try:
+        with imatrix_path.open("rb") as f:
+            raw_n = f.read(4)
+            if len(raw_n) < 4:
+                return {}
+            (n_entries,) = struct.unpack("<i", raw_n)
+            for _ in range(max(0, n_entries)):
+                hdr = f.read(4)
+                if len(hdr) < 4:
+                    break
+                (slen,) = struct.unpack("<i", hdr)
+                name = f.read(slen).decode("utf-8", errors="replace")
+                ncall, nval = struct.unpack("<ii", f.read(8))
+                vals = np.frombuffer(f.read(4 * nval), dtype=np.float32).copy()
+                if ncall > 0:
+                    vals /= float(ncall)
+                out[name] = np.maximum(1e-8, vals)
+    except Exception:
+        return {}
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -1000,6 +1060,102 @@ def refit_mlp_triplet_sequential(
     return [st_g, st_u, st_d]
 
 
+def refit_fused_moe_mlp_sequential(
+    quant_mm: mmap.mmap,
+    teacher_mm: mmap.mmap,
+    q_gate_up: GGUFTensorInfo,
+    q_down: GGUFTensorInfo,
+    t_gate_up: GGUFTensorInfo,
+    t_down: GGUFTensorInfo,
+    x_moe_in: np.ndarray,
+    expert_indices: np.ndarray,
+    arch: str,
+    seq_damping: float = 0.40,
+    min_expert_tokens: int = 48,
+    rel_lambda: float = 1e-2,
+    ggml_c_dequant=None,
+) -> List[Dict[str, Any]]:
+    """
+    Drift-Damped Sequential 3D MoE Refit for Gemma 4's FUSED `blk.{l}.ffn_gate_up_exps.weight`
+    (`[d_model, 2 * d_ff, n_experts]`, top `d_ff` rows = `gate`, bottom `d_ff` rows = `up`)
+    paired with `blk.{l}.ffn_down_exps.weight` (`[d_ff, d_model, n_experts]`).
+
+    If `q_gate_up` uses an IQ codebook type (`IQ1_M` / `IQ2_XXS`) and `--ggml-lib` is not
+    loaded, gracefully falls back to clean teacher intermediates `H_clean` so `ffn_down_exps`
+    (`Q2_0`) still receives per-expert routed scale refit!
+    """
+    wgu_t = load_unquantized_gguf_tensor(teacher_mm, t_gate_up)  # [n_exp, 2*d_ff, d_model]
+    wd_t = load_unquantized_gguf_tensor(teacher_mm, t_down)      # [n_exp, d_model, d_ff]
+    d_ff = q_down.ne[0]
+    n_exp = q_down.ne[2]
+    assert wgu_t.shape[1] == 2 * d_ff, f"Expected fused 2*d_ff={2*d_ff}, got {wgu_t.shape}"
+    beta = float(np.clip(seq_damping, 0.0, 1.0))
+
+    m_tot = x_moe_in.shape[1]
+    e_idx = expert_indices.T if (expert_indices.shape[0] == m_tot and expert_indices.shape[1] != m_tot) else expert_indices
+
+    out_stats: List[Dict[str, Any]] = []
+    can_dequant_gu = False
+    raw_gu3 = None
+
+    if q_gate_up.ggml_type in BLOCK_SPECS:
+        try:
+            st_gu = refit_3d_moe_tensor_inplace(
+                quant_mm,
+                q_gate_up,
+                wgu_t,
+                x_moe_in,
+                e_idx,
+                min_expert_tokens=min_expert_tokens,
+                rel_lambda=rel_lambda,
+                ggml_c_dequant=ggml_c_dequant,
+            )
+            out_stats.append(st_gu)
+            sgu = BLOCK_SPECS[q_gate_up.ggml_type]
+            raw_gu3 = np.frombuffer(
+                quant_mm[q_gate_up.abs_offset : q_gate_up.abs_offset + q_gate_up.n_bytes], dtype=np.uint8
+            ).reshape(n_exp, q_gate_up.ne[1], q_gate_up.ne[0] // sgu.block_elems, sgu.block_bytes)
+            # Probe expert 0 dequantization availability
+            _ = dequantize_2d_matrix(raw_gu3[0, :1], q_gate_up.ggml_type, ggml_c_dequant)
+            can_dequant_gu = True
+        except NotImplementedError:
+            can_dequant_gu = False
+
+    if q_down.ggml_type not in BLOCK_SPECS:
+        return out_stats
+
+    def _expert_fused_h_pair(e: int) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+        cols = np.nonzero(np.any(e_idx == e, axis=0))[0]
+        if cols.size < min_expert_tokens:
+            return None, None
+        xe = x_moe_in[:, cols]
+        gu_clean = wgu_t[e] @ xe
+        hc = _gated_act(gu_clean[:d_ff], arch) * gu_clean[d_ff:]
+        if can_dequant_gu and raw_gu3 is not None:
+            wgu_hat = dequantize_2d_matrix(raw_gu3[e], q_gate_up.ggml_type, ggml_c_dequant)
+            gu_hat = wgu_hat @ xe
+            hh = _gated_act(gu_hat[:d_ff], arch) * gu_hat[d_ff:]
+            ht = (1.0 - beta) * hh + beta * hc
+            return hh, ht
+        return hc, hc
+
+    st_d = refit_3d_moe_tensor_inplace(
+        quant_mm,
+        q_down,
+        wd_t,
+        x_moe_in,
+        e_idx,
+        per_expert_Getter=_expert_fused_h_pair,
+        min_expert_tokens=min_expert_tokens,
+        rel_lambda=rel_lambda,
+        ggml_c_dequant=ggml_c_dequant,
+    )
+    st_d["sequential_input_compensated"] = bool(can_dequant_gu)
+    st_d["target_drift_damping_beta"] = beta if can_dequant_gu else 0.0
+    out_stats.append(st_d)
+    return out_stats
+
+
 def load_ggml_c_bridge(lib_path: Optional[Path]) -> Optional[Dict[int, object]]:
     if lib_path is None:
         return None
@@ -1392,8 +1548,16 @@ def encode_signed_q2_0_als(
     total_blocks = flat_rows.shape[0] * k_per_row
     blocks_x = flat_rows.reshape(total_blocks, 64)
 
+    imp_per_expert: Optional[np.ndarray] = None
+    n_rows_per_exp = flat_rows.shape[0]
     if col_importance is not None:
-        imp = np.maximum(1e-8, col_importance.astype(np.float32).reshape(k_per_row, 64))
+        ci = np.maximum(1e-8, col_importance.astype(np.float32))
+        if ci.ndim == 2 and ci.shape[1] == n_cols and flat_rows.shape[0] % ci.shape[0] == 0:
+            imp_per_expert = ci.reshape(ci.shape[0], k_per_row, 64)
+            n_rows_per_exp = flat_rows.shape[0] // ci.shape[0]
+            imp = imp_per_expert[0]
+        else:
+            imp = ci.reshape(-1, n_cols).mean(axis=0).reshape(k_per_row, 64)
     else:
         imp = np.ones((k_per_row, 64), dtype=np.float32)
 
@@ -1401,15 +1565,19 @@ def encode_signed_q2_0_als(
         [-0.74, -0.60, -0.50, -0.42, -0.34, -0.27, 0.27, 0.34, 0.42, 0.50, 0.60, 0.74],
         dtype=np.float32,
     )  # [S=12]
-    n_seeds = multipliers.size
     out = np.empty((total_blocks, 18), dtype=np.uint8)
 
     for start_b in range(0, total_blocks, chunk_blocks):
         end_b = min(total_blocks, start_b + chunk_blocks)
         xb = blocks_x[start_b:end_b]  # [B, 64]
         b_cnt = xb.shape[0]
-        row_mod = (np.arange(start_b, end_b) % k_per_row)
-        ub = imp[row_mod]             # [B, 64]
+        blk_arange = np.arange(start_b, end_b)
+        row_mod = blk_arange % k_per_row
+        if imp_per_expert is not None:
+            exp_ids = (blk_arange // k_per_row) // n_rows_per_exp
+            ub = imp_per_expert[exp_ids, row_mod]  # [B, 64]
+        else:
+            ub = imp[row_mod]                      # [B, 64]
 
         amax = np.max(np.abs(xb), axis=1, keepdims=True)  # [B, 1]
         # Candidate scales d: [B, S, 1]
@@ -1455,13 +1623,23 @@ def reencode_q2_0_tensor_inplace(
     q_info: GGUFTensorInfo,
     w_teacher: np.ndarray,
     x_act: Optional[np.ndarray] = None,
+    col_importance: Optional[np.ndarray] = None,
 ) -> Dict[str, Any]:
     """
     In-place replace a broken `llama-quantize` `Q2_0` tensor inside `quant_mm` (+0 Byte)
-    using `encode_signed_q2_0_als` weighted by `E[x_j^2]` from calibration activations.
+    using `encode_signed_q2_0_als` weighted by `col_importance` (from `--imatrix`, including
+    per-expert `[n_experts, n_cols]` weights for 3D MoE!) or `E[x_j^2]` from `x_act`.
     """
     assert q_info.ggml_type == GGML_TYPE_Q2_0
-    col_imp = np.mean(x_act.astype(np.float32) ** 2, axis=1) if x_act is not None else None
+    if col_importance is not None:
+        col_imp: Optional[np.ndarray] = col_importance
+        imp_source = "imatrix_3d" if col_importance.ndim == 2 else "imatrix_1d"
+    elif x_act is not None and x_act.shape[0] == q_info.ne[0]:
+        col_imp = np.mean(x_act.astype(np.float32) ** 2, axis=1)
+        imp_source = "activations"
+    else:
+        col_imp = None
+        imp_source = "uniform"
 
     start, end = q_info.abs_offset, q_info.abs_offset + q_info.n_bytes
     n_cols = q_info.ne[0]
@@ -1483,6 +1661,7 @@ def reencode_q2_0_tensor_inplace(
 
     return {
         "tensor": q_info.name,
+        "importance_source": imp_source,
         "weight_mse_before": mse_before,
         "weight_mse_after": mse_after,
         "weight_mse_reduction_pct": round(100.0 * (mse_before - mse_after) / max(1e-15, mse_before), 2),
@@ -1715,6 +1894,72 @@ def run_self_test() -> None:
         assert block_mse_seq < block_mse_ind, f"Sequential refit ({block_mse_seq}) should beat Independent ({block_mse_ind})!"
         assert res_moe["refitted_experts"] == 4 and res_moe["skipped_low_sample_experts"] == 2
         assert moe_test_after < moe_test_before, "MoE expert 0 did not improve on unseen test tokens!"
+        assert is_excluded_tensor("blk.0.ffn_down_exps.scale") is not None
+        assert is_excluded_tensor("blk.0.ffn_gate_inp.scale") is not None
+
+        # Step C: Verify GGUF `.imatrix` 3D per-expert importance reader + Fused `ffn_gate_up_exps` sequential MoE refit
+        imat_path = tmp / "test.imatrix"
+        exp_sum2 = (rng.uniform(0.2, 5.0, size=(n_exp, d_ff)).astype(np.float32)) * 128.0
+        exp_cnts = np.full((n_exp, 1), 128.0, dtype=np.float32)
+        _build_synthetic_gguf_v3(
+            imat_path,
+            [
+                ("blk.0.ffn_down_exps.weight.in_sum2", (d_ff, n_exp), GGML_TYPE_F32, exp_sum2.tobytes()),
+                ("blk.0.ffn_down_exps.weight.counts", (1, n_exp), GGML_TYPE_F32, exp_cnts.tobytes()),
+            ],
+        )
+        loaded_imat = load_imatrix_importance(imat_path)
+        assert "blk.0.ffn_down_exps.weight" in loaded_imat
+        assert loaded_imat["blk.0.ffn_down_exps.weight"].shape == (n_exp, d_ff)
+        assert np.allclose(loaded_imat["blk.0.ffn_down_exps.weight"], exp_sum2 / 128.0, atol=1e-5)
+
+        w_moe_gu = (rng.standard_normal((n_exp, 2 * d_ff, d_model)) / math.sqrt(d_model)).astype(np.float32)
+        fused_q_path = tmp / "fused_moe_q.gguf"
+        fused_t_path = tmp / "fused_moe_t.gguf"
+        _build_synthetic_gguf_v3(
+            fused_q_path,
+            [
+                ("blk.0.ffn_gate_up_exps.weight", (d_model, 2 * d_ff, n_exp), GGML_TYPE_Q2_0, _upstream_buggy_quantize_q2_0_ref(w_moe_gu)),
+                ("blk.0.ffn_down_exps.weight", (d_ff, rows_moe, n_exp), GGML_TYPE_Q2_0, _upstream_buggy_quantize_q2_0_ref(w_moe_down)),
+            ],
+        )
+        _build_synthetic_gguf_v3(
+            fused_t_path,
+            [
+                ("blk.0.ffn_gate_up_exps.weight", (d_model, 2 * d_ff, n_exp), GGML_TYPE_F32, w_moe_gu.tobytes()),
+                ("blk.0.ffn_down_exps.weight", (d_ff, rows_moe, n_exp), GGML_TYPE_F32, w_moe_down.tobytes()),
+            ],
+        )
+        pf_q = parse_gguf_file(fused_q_path)
+        pf_t = parse_gguf_file(fused_t_path)
+        with fused_q_path.open("r+b") as qf, fused_t_path.open("rb") as tf:
+            fq_mm = mmap.mmap(qf.fileno(), 0, access=mmap.ACCESS_WRITE)
+            ft_mm = mmap.mmap(tf.fileno(), 0, access=mmap.ACCESS_READ)
+            reencode_q2_0_tensor_inplace(fq_mm, pf_q.tensors["blk.0.ffn_gate_up_exps.weight"], w_moe_gu, x_act=x_cal)
+            q2_3d_st = reencode_q2_0_tensor_inplace(
+                fq_mm,
+                pf_q.tensors["blk.0.ffn_down_exps.weight"],
+                w_moe_down,
+                col_importance=loaded_imat["blk.0.ffn_down_exps.weight"],
+            )
+            assert q2_3d_st["importance_source"] == "imatrix_3d" and q2_3d_st["weight_mse_reduction_pct"] > 65.0
+            fused_stats = refit_fused_moe_mlp_sequential(
+                fq_mm,
+                ft_mm,
+                pf_q.tensors["blk.0.ffn_gate_up_exps.weight"],
+                pf_q.tensors["blk.0.ffn_down_exps.weight"],
+                pf_t.tensors["blk.0.ffn_gate_up_exps.weight"],
+                pf_t.tensors["blk.0.ffn_down_exps.weight"],
+                x_cal,
+                exp_idx_cal,
+                arch="gemma4",
+                seq_damping=0.40,
+                min_expert_tokens=48,
+            )
+            assert len(fused_stats) == 2 and fused_stats[1]["sequential_input_compensated"] is True
+            fq_mm.flush()
+            fq_mm.close()
+            ft_mm.close()
 
         print(
             json.dumps(
@@ -1748,6 +1993,7 @@ def run_self_test() -> None:
                         "exp0_unseen_test_mse_before": round(moe_test_before, 6),
                         "exp0_unseen_test_mse_after": round(moe_test_after, 6),
                     },
+                    "fused_moe_and_imatrix_3d_verified": True,
                 },
                 indent=2,
             )
@@ -1763,6 +2009,32 @@ def _lookup_activation(act_archive: Any, candidates: Sequence[str]) -> Optional[
     return None
 
 
+def _resolve_tensor_activation(act_archive: Any, tensor_name: str) -> Optional[np.ndarray]:
+    """Resolve GGUF tensor name (including shared-input Q/K/V, Gate/Up, and HF aliases) in `act_archive`."""
+    if act_archive is None:
+        return None
+    stem = tensor_name[: -len(".weight")] if tensor_name.endswith(".weight") else tensor_name
+    candidates = [tensor_name, stem]
+    m = re.match(r"^blk\.(\d+)\.(.+)$", stem)
+    if m:
+        lid, role = m.group(1), m.group(2)
+        alias_map = {
+            "attn_q": [f"blk.{lid}.attn_in", f"blk.{lid}.self_attn.q_proj"],
+            "attn_k": [f"blk.{lid}.attn_q", f"blk.{lid}.attn_in", f"blk.{lid}.self_attn.k_proj"],
+            "attn_v": [f"blk.{lid}.attn_q", f"blk.{lid}.attn_in", f"blk.{lid}.self_attn.v_proj"],
+            "attn_qkv": [f"blk.{lid}.attn_q", f"blk.{lid}.attn_in"],
+            "attn_output": [f"blk.{lid}.self_attn.o_proj", f"blk.{lid}.attn.o_proj"],
+            "ffn_gate": [f"blk.{lid}.ffn_in", f"blk.{lid}.mlp.gate_proj"],
+            "ffn_up": [f"blk.{lid}.ffn_gate", f"blk.{lid}.ffn_in", f"blk.{lid}.mlp.up_proj"],
+            "ffn_down": [f"blk.{lid}.mlp.down_proj", f"blk.{lid}.mlp.shared_expert.down_proj"],
+            "ffn_gate_up_exps": [f"blk.{lid}.ffn_gate_exps", f"blk.{lid}.moe_in"],
+            "ffn_gate_exps": [f"blk.{lid}.ffn_gate_up_exps", f"blk.{lid}.moe_in"],
+            "ffn_up_exps": [f"blk.{lid}.ffn_gate_up_exps", f"blk.{lid}.ffn_gate_exps", f"blk.{lid}.moe_in"],
+        }
+        candidates.extend(alias_map.get(role, []))
+    return _lookup_activation(act_archive, candidates)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Audited Zero-Byte In-Place GGUF Super-Scale Refitter & Signed-Q2_0 Encoder.")
     parser.add_argument("--self-test", action="store_true", help="Run C parity + Signed-Q2_0 ALS + Sequential MLP + 3D MoE suite")
@@ -1770,6 +2042,7 @@ def main() -> None:
     parser.add_argument("--quant-gguf", type=Path, default=None, help="Target quantized GGUF file (modified IN-PLACE, +0 Bytes)")
     parser.add_argument("--teacher-gguf", type=Path, default=None, help="BF16/F16/F32 teacher GGUF file")
     parser.add_argument("--activations", type=Path, default=None, help=".npz mapping tensor/sublayer names -> [d_in, M] float32 activations")
+    parser.add_argument("--imatrix", type=Path, default=None, help="Optional llama-imatrix (.imatrix GGUF or .dat) for Pass 0 Q2_0 ALS")
     parser.add_argument(
         "--reencode-q2-0",
         action=argparse.BooleanOptionalAction,
@@ -1778,9 +2051,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["mlp_sequential", "independent"],
+        choices=["mlp_sequential", "independent", "q2_0_only"],
         default="mlp_sequential",
-        help="Refit mode: `mlp_sequential` compensates gate/up -> down drift (recommended for <=3 bpw)",
+        help="Refit mode: `mlp_sequential` compensates gate/up -> down drift; `q2_0_only` runs Pass 0 Signed-Q2_0 ALS only",
     )
     parser.add_argument("--seq-damping", type=float, default=0.40, help="Target-activation drift damping beta in [0,1]")
     parser.add_argument("--min-expert-tokens", type=int, default=48, help="Min routed tokens required to refit a 3D MoE expert")
@@ -1788,6 +2061,7 @@ def main() -> None:
     parser.add_argument("--rel-lambda", type=float, default=2e-3, help="Relative Tikhonov anchor weight toward original scales")
     parser.add_argument("--ggml-lib", type=Path, default=None, help="Optional path to libggml-cpu.so for IQ2_*/IQ3_* codebook types")
     parser.add_argument("--allow-isotropic-fallback", action="store_true", help="Allow isotropic fallback for 2D tensors missing in --activations")
+    parser.add_argument("--report-json", type=Path, default=None, help="Optional output path for Stage 4 JSON audit report")
     args = parser.parse_args()
 
     if args.self_test:
@@ -1808,12 +2082,18 @@ def main() -> None:
     if audit["multimodal_leaked_tensors"]:
         print(f"[WARNING] {len(audit['multimodal_leaked_tensors'])} Vision/Audio tensors are inside main GGUF (eating VRAM budget)!")
 
-    act_archive = np.load(args.activations) if args.activations else None
+    if args.activations and "holdout" in args.activations.name.lower():
+        raise ValueError(f"Refusing to run Stage 4 refit on holdout split: {args.activations}")
+    act_archive = np.load(args.activations) if (args.activations and args.activations.exists()) else None
+    imat_map = load_imatrix_importance(args.imatrix)
+    if imat_map:
+        print(f"[IMATRIX] Loaded column importance weights for {len(imat_map)} tensors from {args.imatrix}")
     c_bridge = load_ggml_c_bridge(args.ggml_lib)
     rx = re.compile(args.tensor_regex)
     arch = audit["architecture"]
 
     processed: set[str] = set()
+    q2_results: List[Dict[str, Any]] = []
     results: List[Dict[str, Any]] = []
 
     with args.quant_gguf.open("r+b") as qf, args.teacher_gguf.open("rb") as tf:
@@ -1827,20 +2107,24 @@ def main() -> None:
                     continue
                 if is_excluded_tensor(name) is not None:
                     continue
-                x_imp = _lookup_activation(act_archive, [name, name.replace(".weight", "")])
+                x_imp = _resolve_tensor_activation(act_archive, name)
+                c_imp = imat_map.get(name)
                 w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
-                q2_st = reencode_q2_0_tensor_inplace(q_mm, q_info, w_teach, x_act=x_imp)
+                q2_st = reencode_q2_0_tensor_inplace(q_mm, q_info, w_teach, x_act=x_imp, col_importance=c_imp)
+                q2_results.append(q2_st)
                 print(
-                    f"[Q2_0-ALS] {name:35s} | Weight MSE -{q2_st['weight_mse_reduction_pct']:.2f}% | "
+                    f"[Q2_0-ALS] {name:35s} | src={q2_st['importance_source']:11s} | "
+                    f"Weight MSE -{q2_st['weight_mse_reduction_pct']:.2f}% | "
                     f"neg_d_share={q2_st['negative_d_block_share']:.3f}"
                 )
 
-        # Pass 1: Optional Sublayer-Sequential MLP Triplet Refit (`ffn_gate` + `ffn_up` -> `ffn_down`)
+        # Pass 1: Sublayer-Sequential MLP Triplet / Fused-MoE Refit (`ffn_gate` + `ffn_up` / `ffn_gate_up_exps` -> `ffn_down*`)
         if args.mode == "mlp_sequential" and act_archive is not None:
             layer_ids = sorted(
                 {int(m.group(1)) for n in pq.tensors for m in [re.match(r"^blk\.(\d+)\.", n)] if m}
             )
             for l_id in layer_ids:
+                # 1a. Split Dense or Split 3D MoE (`ffn_gate` + `ffn_up` -> `ffn_down`)
                 for suffix, idx_key in (("", None), ("_exps", f"blk.{l_id}.expert_indices")):
                     gn = f"blk.{l_id}.ffn_gate{suffix}.weight"
                     un = f"blk.{l_id}.ffn_up{suffix}.weight"
@@ -1849,10 +2133,7 @@ def main() -> None:
                         continue
                     if not all(pq.tensors[k].ggml_type in BLOCK_SPECS and rx.search(k) for k in (gn, un, dn)):
                         continue
-                    x_ffn = _lookup_activation(
-                        act_archive,
-                        [gn, gn.replace(".weight", ""), f"blk.{l_id}.ffn_in", f"blk.{l_id}.mlp.gate_proj"],
-                    )
+                    x_ffn = _resolve_tensor_activation(act_archive, gn)
                     if x_ffn is None:
                         continue
                     e_idx = _lookup_activation(act_archive, [idx_key]) if idx_key else None
@@ -1884,60 +2165,107 @@ def main() -> None:
                             f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
                         )
 
+                # 1b. Gemma 4 Fused 3D MoE (`ffn_gate_up_exps` -> `ffn_down_exps`)
+                gun = f"blk.{l_id}.ffn_gate_up_exps.weight"
+                dn_exp = f"blk.{l_id}.ffn_down_exps.weight"
+                if (
+                    gun in pq.tensors
+                    and dn_exp in pq.tensors
+                    and gun in pt.tensors
+                    and dn_exp in pt.tensors
+                    and dn_exp not in processed
+                    and rx.search(dn_exp)
+                ):
+                    x_moe = _resolve_tensor_activation(act_archive, gun)
+                    e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
+                    if x_moe is not None and e_idx is not None:
+                        fused_sts = refit_fused_moe_mlp_sequential(
+                            q_mm,
+                            t_mm,
+                            pq.tensors[gun],
+                            pq.tensors[dn_exp],
+                            pt.tensors[gun],
+                            pt.tensors[dn_exp],
+                            x_moe,
+                            e_idx.astype(np.int32),
+                            arch=arch,
+                            seq_damping=args.seq_damping,
+                            min_expert_tokens=args.min_expert_tokens,
+                            rel_lambda=args.rel_lambda,
+                            ggml_c_dequant=c_bridge,
+                        )
+                        for st in fused_sts:
+                            processed.add(st["tensor"])
+                            results.append(st)
+                            print(
+                                f"[SEQ-MOE] {st['tensor']:36s} | {st['type']:7s} | "
+                                f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                                f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
+                            )
+
         # Pass 2: Remaining eligible tensors
-        for name, q_info in pq.tensors.items():
-            if name in processed or not rx.search(name) or q_info.ggml_type not in BLOCK_SPECS or name not in pt.tensors:
-                continue
-            excl_reason = is_excluded_tensor(name)
-            if excl_reason is not None:
-                continue
-            if len(q_info.ne) == 3:
-                m_l = re.match(r"^blk\.(\d+)\.", name)
-                l_id = int(m_l.group(1)) if m_l else -1
-                x_tok = _lookup_activation(act_archive, [name, name.replace(".weight", "")])
-                e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
-                if x_tok is None or e_idx is None:
-                    print(f"[SKIP-MOE] {name:36s} | missing routed activations or blk.{l_id}.expert_indices")
+        if args.mode != "q2_0_only":
+            for name, q_info in pq.tensors.items():
+                if name in processed or not rx.search(name) or q_info.ggml_type not in BLOCK_SPECS or name not in pt.tensors:
                     continue
-                st = refit_3d_moe_tensor_inplace(
-                    q_mm,
-                    q_info,
-                    load_unquantized_gguf_tensor(t_mm, pt.tensors[name]),
-                    x_tok,
-                    e_idx.astype(np.int32),
-                    min_expert_tokens=args.min_expert_tokens,
-                    rel_lambda=args.rel_lambda,
-                    ggml_c_dequant=c_bridge,
-                )
+                excl_reason = is_excluded_tensor(name)
+                if excl_reason is not None:
+                    continue
+                if len(q_info.ne) == 3:
+                    m_l = re.match(r"^blk\.(\d+)\.", name)
+                    l_id = int(m_l.group(1)) if m_l else -1
+                    x_tok = _resolve_tensor_activation(act_archive, name)
+                    e_idx = _lookup_activation(act_archive, [f"blk.{l_id}.expert_indices"])
+                    if x_tok is None or e_idx is None or x_tok.shape[0] != q_info.ne[0]:
+                        print(f"[SKIP-MOE] {name:36s} | missing routed activations or blk.{l_id}.expert_indices")
+                        continue
+                    try:
+                        st = refit_3d_moe_tensor_inplace(
+                            q_mm,
+                            q_info,
+                            load_unquantized_gguf_tensor(t_mm, pt.tensors[name]),
+                            x_tok,
+                            e_idx.astype(np.int32),
+                            min_expert_tokens=args.min_expert_tokens,
+                            rel_lambda=args.rel_lambda,
+                            ggml_c_dequant=c_bridge,
+                        )
+                    except NotImplementedError:
+                        print(f"[SKIP-IQ ] {name:36s} | IQ codebook type requires --ggml-lib libggml-cpu.so")
+                        continue
+                    results.append(st)
+                    print(
+                        f"[MOE-3D ] {name:36s} | {st['type']:7s} | "
+                        f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                        f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
+                    )
+                    continue
+
+                if len(q_info.ne) != 2:
+                    continue
+
+                x_cal = _resolve_tensor_activation(act_archive, name)
+                if x_cal is None or x_cal.shape[0] != q_info.ne[0]:
+                    if not args.allow_isotropic_fallback:
+                        print(f"[SKIP-2D] {name:36s} | no matching activation in --activations")
+                        continue
+                    rng = np.random.default_rng(abs(hash(name)) % (2**32))
+                    x_cal = rng.standard_normal((q_info.ne[0], 512)).astype(np.float32)
+
+                w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
+                try:
+                    st = refit_2d_tensor_inplace(
+                        q_mm, q_info, w_teach, x_cal, rel_lambda=args.rel_lambda, ggml_c_dequant=c_bridge
+                    )
+                except NotImplementedError:
+                    print(f"[SKIP-IQ ] {name:36s} | IQ codebook type requires --ggml-lib libggml-cpu.so")
+                    continue
                 results.append(st)
                 print(
-                    f"[MOE-3D ] {name:36s} | {st['type']:7s} | "
-                    f"exps={st['refitted_experts']}/{st['n_experts']} | "
+                    f"[REFIT  ] {name:36s} | {st['type']:7s} | "
+                    f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
                     f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
                 )
-                continue
-
-            if len(q_info.ne) != 2:
-                continue
-
-            x_cal = _lookup_activation(act_archive, [name, name.replace(".weight", "")])
-            if x_cal is None:
-                if not args.allow_isotropic_fallback:
-                    print(f"[SKIP-2D] {name:36s} | no activation in --activations (pass --allow-isotropic-fallback to force)")
-                    continue
-                rng = np.random.default_rng(abs(hash(name)) % (2**32))
-                x_cal = rng.standard_normal((q_info.ne[0], 512)).astype(np.float32)
-
-            w_teach = load_unquantized_gguf_tensor(t_mm, pt.tensors[name])
-            st = refit_2d_tensor_inplace(
-                q_mm, q_info, w_teach, x_cal, rel_lambda=args.rel_lambda, ggml_c_dequant=c_bridge
-            )
-            results.append(st)
-            print(
-                f"[REFIT  ] {name:36s} | {st['type']:7s} | "
-                f"improved={st['improved_rows']:4d}/{st['rows']:4d} | "
-                f"Val MSE -{st['val_mse_reduction_pct']:.2f}%"
-            )
 
         q_mm.flush()
         q_mm.close()
@@ -1945,7 +2273,31 @@ def main() -> None:
 
     size_final = args.quant_gguf.stat().st_size
     assert size_orig == size_final, f"FATAL: GGUF byte size changed ({size_orig} -> {size_final})"
-    print(f"\nCompleted refit of {len(results)} tensors. Byte delta: {size_final - size_orig} B.")
+    if args.report_json:
+        args.report_json.parent.mkdir(parents=True, exist_ok=True)
+        args.report_json.write_text(
+            json.dumps(
+                {
+                    "quant_gguf": args.quant_gguf.name,
+                    "mode": args.mode,
+                    "bytes_before": size_orig,
+                    "bytes_after": size_final,
+                    "byte_delta": size_final - size_orig,
+                    "audit": audit,
+                    "q2_0_als_reencoded_count": len(q2_results),
+                    "q2_0_als_results": q2_results,
+                    "refitted_tensor_count": len(results),
+                    "refit_results": results,
+                },
+                indent=2,
+                ensure_ascii=False,
+            ),
+            encoding="utf-8",
+        )
+    print(
+        f"\nCompleted Q2_0-ALS on {len(q2_results)} tensors & scale refit on {len(results)} tensors. "
+        f"Byte delta: {size_final - size_orig} B."
+    )
 
 
 if __name__ == "__main__":

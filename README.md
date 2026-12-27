@@ -35,7 +35,8 @@ An end-to-end, mathematically audited pipeline for building **100% 8GB-VRAM resi
 │   ├── build_4pillar_corpus.py      # Gemma 4 canonical protocol 4-pillar corpus builder (3-way Jaccard-deduped split)
 │   ├── protected_abliterate.py      # Stage 1: Oblique post-RMSNorm & boundary-protected BF16 abliterator
 │   ├── refit_gguf_scales.py         # Stage 4: Signed-Q2_0 ALS rescue encoder + 0-byte GGUF scale/dmin refitter
-│   └── run_eval_gates.py            # Automated 5-column evaluation & RTX 4060 VRAM/speed GO/NO-GO gate runner
+│   ├── run_eval_gates.py            # Automated 5-column evaluation & RTX 4060 VRAM/speed GO/NO-GO gate runner
+│   └── run_e2b_5cond_ablation.py    # Automated Phase 2 E2B 5-condition (C0..C4) GO/NO-GO ablation runner
 ├── recipes/
 │   └── run_full_pipeline.sh         # Reproducible E2E shell pipeline (`e2b_proxy`, `12b_qat`, `26b_moe`)
 ├── notebooks/
@@ -52,6 +53,8 @@ python3 -m venv .venv && .venv/bin/pip install numpy
 .venv/bin/python3 scripts/build_4pillar_corpus.py --self-test
 .venv/bin/python3 scripts/protected_abliterate.py --self-test
 .venv/bin/python3 scripts/refit_gguf_scales.py --self-test
+.venv/bin/python3 scripts/run_eval_gates.py --self-test
+.venv/bin/python3 scripts/run_e2b_5cond_ablation.py --self-test
 ```
 
 ---

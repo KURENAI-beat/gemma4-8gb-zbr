@@ -32,16 +32,16 @@ case "${TARGET}" in
     HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
     OUT_STEM="Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0"
     # Audited 6.68 GiB recipe:
-    #   - ffn_down_exps (ne[0]=704, 7.61B weights) -> Q2_0 (64-block, 2.25 bpw, rescued in Stage 4 Pass 0!)
-    #   - shared ffn_down (ne[0]=2112)             -> IQ4_NL (32-block, 4.50 bpw)
-    #   - tied token_embd.weight                   -> IQ4_XS (256-block, 4.25 bpw)
-    #   - mid-layer insensitive ffn_gate_exps      -> IQ1_M  (256-block, 1.75 bpw)
-    #   - remaining routed gate/up_exps & attn     -> --target-size 6840M measured allocation
+    #   - ffn_down_exps (ne[0]=704, 7.61B weights)        -> Q2_0 (64-block, 2.25 bpw, rescued in Stage 4 Pass 0!)
+    #   - shared ffn_down (ne[0]=2112)                    -> IQ4_NL (32-block, 4.50 bpw)
+    #   - tied token_embd.weight                          -> IQ4_XS (256-block, 4.25 bpw)
+    #   - mid-layer insensitive ffn_gate(_up)_exps (~3B)  -> IQ1_M  (256-block, 1.75 bpw)
+    #   - remaining routed gate/up_exps & attn            -> --target-size 6840M measured allocation
     QUANT_ARGS=(
       --token-embedding-type iq4_xs
       --tensor-type "blk\\..*\\.ffn_down_exps\\.weight=q2_0"
       --tensor-type "blk\\..*\\.ffn_down\\.weight=iq4_nl"
-      --tensor-type "blk\\.(8|9|10|11|12|13|14|15|16|17|18|19)\\.ffn_gate_exps\\.weight=iq1_m"
+      --tensor-type "blk\\.(11|12|13|14|15|16)\\.(ffn_gate_exps|ffn_gate_up_exps)\\.weight=iq1_m"
       --target-size 6840M
       --target-scoring measured
     )
@@ -66,6 +66,8 @@ python3 scripts/protected_abliterate.py \
   --model-id "${HF_MODEL}" \
   --template gemma4 \
   --ablate-scope auto \
+  --post-norm-mode oblique \
+  --calib-file data/calibration_4pillar_gemma4.txt \
   --out-dir "${WORKDIR}/abliterated_bf16" \
   --dump-activations "${WORKDIR}/stage1_acts.npz"
 
@@ -97,18 +99,40 @@ echo "=== [Stage 3] Non-Uniform Sensitivity Quantization ==="
 cp "${WORKDIR}/${OUT_STEM}.gguf" "${WORKDIR}/${OUT_STEM}-pre-refit.gguf"
 
 echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Drift-Damped Sequential Scale Refit ==="
+GGML_LIB_ARGS=()
+GGML_CPU_SO="$(find "${LLAMA_DIR}/build" -name 'libggml-cpu.so*' -o -name 'libggml-cpu.dylib*' 2>/dev/null | head -n 1 || true)"
+if [[ -n "${GGML_CPU_SO}" ]]; then
+  GGML_LIB_ARGS=(--ggml-lib "${GGML_CPU_SO}")
+fi
+
 python3 scripts/refit_gguf_scales.py \
   --verify-c-parity \
   --quant-gguf "${WORKDIR}/${OUT_STEM}.gguf" \
   --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
+  --imatrix "${WORKDIR}/abliterated.imatrix" \
   --activations "${WORKDIR}/stage1_acts.npz" \
   --reencode-q2-0 \
   --mode mlp_sequential \
-  --seq-damping 0.40
+  --seq-damping 0.40 \
+  --report-json "results/colab_${TARGET}_refit.json" \
+  "${GGML_LIB_ARGS[@]}"
+
+# Optional 16GB-VRAM companion Q4_K_M build for 26B-A4B Hugging Face repo packaging
+if [[ "${TARGET}" == "26b_moe" && "${BUILD_Q4KM_COMPANION:-0}" == "1" ]]; then
+  echo "=== [Stage 4.5] Building Companion Q4_K_M GGUF for 16GB+ Users ==="
+  "${LLAMA_BIN}/llama-quantize" \
+    --imatrix "${WORKDIR}/abliterated.imatrix" \
+    --token-embedding-type q6_k \
+    "${WORKDIR}/teacher_bf16.gguf" \
+    "${WORKDIR}/Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf" \
+    Q4_K_M
+fi
 
 echo "=== [Stage 5] Running Automated Evaluation & Integrity Gate ==="
 python3 scripts/run_eval_gates.py \
   --gguf "${WORKDIR}/${OUT_STEM}.gguf" \
+  --pre-refit-gguf "${WORKDIR}/${OUT_STEM}-pre-refit.gguf" \
+  --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
   --run-name "colab_${TARGET}" \
   --upstream-hf-repo "${HF_MODEL}" \
   --llama-bin-dir "${LLAMA_BIN}"

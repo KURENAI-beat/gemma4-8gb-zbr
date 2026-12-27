@@ -1,0 +1,49 @@
+{
+  "audit_round": "Round 4 — Upstream Schema & End-to-End Stage 1->5 Integration Verification",
+  "timestamp_utc": "2026-12-27T10:48:00Z",
+  "environment": "Apple M4 (macOS, Agent A: Architect / Tooling)",
+  "upstream_schema_checks": {
+    "unsloth/gemma-4-E2B-it-qat-q4_0-unquantized": {
+      "hf_architecture": "Gemma4ForConditionalGeneration",
+      "gated": false,
+      "total_checkpoint_gib": 9.54
+    },
+    "google/gemma-4-12B-it-qat-q4_0-unquantized": {
+      "hf_architecture": "Gemma4UnifiedForConditionalGeneration",
+      "gated": false,
+      "total_checkpoint_gib": 22.31
+    },
+    "google/gemma-4-26B-A4B-it-qat-q4_0-unquantized": {
+      "hf_architecture": "Gemma4ForConditionalGeneration",
+      "gated": false,
+      "total_checkpoint_gib": 48.1,
+      "moe_gate_up_gguf_tensor": "blk.{bid}.ffn_gate_up_exps.weight (fused [2816, 1408, 128])",
+      "moe_down_gguf_tensor": "blk.{bid}.ffn_down_exps.weight ([704, 2816, 128], Q2_0 rescued)",
+      "router_and_expert_scale_exclusions": [
+        "blk.{bid}.ffn_gate_inp.weight",
+        "blk.{bid}.ffn_gate_inp.scale",
+        "blk.{bid}.ffn_down_exps.scale"
+      ]
+    }
+  },
+  "self_tests": {
+    "build_4pillar_corpus": "PASSED (max_cross_split_5gram_jaccard = 0.2273 < 0.65)",
+    "protected_abliterate": "PASSED (refusal_leak = 0.00024, s_prot_crosstalk = 0.000082, gguf_stage4_activation_dump_verified = true)",
+    "refit_gguf_scales": "PASSED (10-format C parity = 0.0 ULP, Q2_0 NMSE -76.07%, fused_moe_and_imatrix_3d_verified = true)",
+    "run_eval_gates": "PASSED (20 compliance + 20 closure + 8 native tool-call + llama-perplexity KLD parser)",
+    "run_e2b_5cond_ablation": "PASSED (C0..C4 GO/NO-GO verdict engine verified)"
+  },
+  "e2e_stage1_to_stage4_synthetic_gemma4_moe_layer": {
+    "byte_delta": 0,
+    "tied_word_embeddings_untouched": true,
+    "per_expert_scale_untouched": true,
+    "q2_0_als_reencoded_tensors": 5,
+    "q2_0_als_3d_moe_importance_source": "imatrix_3d",
+    "q2_0_als_weight_mse_reduction_pct_range": [
+      75.7,
+      76.32
+    ],
+    "refitted_decoder_tensors": 9,
+    "skipped_decoder_tensors": 0
+  }
+}

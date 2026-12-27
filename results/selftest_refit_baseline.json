@@ -64,6 +64,7 @@
     "rows": 64,
     "val_mse_reduction_pct": 5.748,
     "exp0_unseen_test_mse_before": 0.344397,
-    "exp0_unseen_test_mse_after": 0.32445
-  }
+    "exp0_unseen_test_mse_after": 0.324449
+  },
+  "fused_moe_and_imatrix_3d_verified": true
 }

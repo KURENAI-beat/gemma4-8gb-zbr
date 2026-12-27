@@ -490,33 +490,203 @@ def select_safe_layer_targets(
 # Hugging Face Transformers Execution Pipeline
 # ---------------------------------------------------------------------------
 
+def _load_hf_causal_or_multimodal_model(model_id: str, torch_mod: Any) -> Any:
+    """
+    Load Gemma 4 (`Gemma4ForConditionalGeneration` / `Gemma4UnifiedForConditionalGeneration`)
+    or standard CausalLM in BF16, offloading unused Vision/Audio encoders to CPU so Stage 1
+    activation extraction & projection use GPU VRAM purely for the text decoder while keeping
+    the saved checkpoint intact for `convert_hf_to_gguf.py`.
+    """
+    from transformers import AutoModelForCausalLM
+
+    loader_classes = [AutoModelForCausalLM]
+    try:
+        from transformers import AutoModelForImageTextToText
+        loader_classes.append(AutoModelForImageTextToText)
+    except ImportError:
+        pass
+
+    last_err: Optional[Exception] = None
+    model = None
+    for cls in loader_classes:
+        for dtype_kw in ({"dtype": torch_mod.bfloat16}, {"torch_dtype": torch_mod.bfloat16}):
+            try:
+                model = cls.from_pretrained(
+                    model_id,
+                    device_map="auto",
+                    low_cpu_mem_usage=True,
+                    trust_remote_code=True,
+                    **dtype_kw,
+                )
+                break
+            except TypeError:
+                continue
+            except ValueError as e:
+                last_err = e
+                break
+        if model is not None:
+            break
+
+    if model is None:
+        raise RuntimeError(f"Failed to load model '{model_id}': {last_err}")
+
+    # Offload Vision/Audio towers to CPU if placed on GPU (text-only forward never invokes them)
+    root_inner = getattr(model, "model", model)
+    for mm_attr in ("vision_tower", "audio_tower", "embed_vision", "embed_audio", "multi_modal_projector"):
+        mm_mod = getattr(root_inner, mm_attr, None)
+        if mm_mod is not None and hasattr(mm_mod, "to"):
+            try:
+                first_p = next(mm_mod.parameters(), None)
+                if first_p is not None and first_p.device.type == "cuda":
+                    mm_mod.to("cpu")
+            except Exception:
+                pass
+    if torch_mod.cuda.is_available():
+        torch_mod.cuda.empty_cache()
+
+    model.eval()
+    return model
+
+
+def _resolve_decoder_layers_and_device(model: Any, torch_mod: Any) -> Tuple[Any, Any]:
+    if hasattr(model, "model") and hasattr(model.model, "layers"):
+        text_backbone = model.model
+    elif (
+        hasattr(model, "model")
+        and hasattr(model.model, "language_model")
+        and hasattr(model.model.language_model, "layers")
+    ):
+        text_backbone = model.model.language_model
+    elif hasattr(model, "language_model") and hasattr(model.language_model, "layers"):
+        text_backbone = model.language_model
+    else:
+        raise RuntimeError("Could not locate decoder `.layers` ModuleList on this architecture.")
+
+    emb = getattr(text_backbone, "embed_tokens", None)
+    input_device = None
+    if emb is not None:
+        p = next(emb.parameters(), None)
+        if p is not None:
+            input_device = p.device
+    if input_device is None:
+        p = next(text_backbone.parameters(), None)
+        input_device = p.device if p is not None else getattr(model, "device", torch_mod.device("cpu"))
+    return text_backbone.layers, input_device
+
+
+def collect_gguf_stage4_activations(
+    model: Any,
+    layers: Sequence[Any],
+    texts: Sequence[str],
+    encode_fn: Any,
+    max_tokens: int = 2048,
+) -> Dict[str, np.ndarray]:
+    """
+    Single-pass multi-hook collector dumping post-abliteration BF16 teacher sublayer
+    inputs under exact GGUF tensor prefixes for Stage 4 (`refit_gguf_scales.py`):
+      - `blk.{l}.attn_q`          : input to `self_attn.{q,k,v}_proj` `[d_model, M]`
+      - `blk.{l}.attn_output`     : input to `self_attn.o_proj` `[n_heads * head_dim, M]`
+      - `blk.{l}.ffn_gate`        : input to dense/shared `mlp.{gate,up}_proj` `[d_model, M]`
+      - `blk.{l}.ffn_down`        : input to dense/shared `mlp.down_proj` `[n_ff, M]`
+      - `blk.{l}.ffn_gate_up_exps`: input to routed MoE `experts` `[d_model, M]`
+      - `blk.{l}.expert_indices`  : routed top-k expert IDs `[top_k, M]` (int32)
+    """
+    buffers: Dict[str, List[np.ndarray]] = {}
+    handles: List[Any] = []
+
+    def _append_act(key: str, tensor_val: Any) -> None:
+        arr = tensor_val.detach().float().reshape(-1, tensor_val.shape[-1]).cpu().numpy().T
+        buffers.setdefault(key, []).append(arr)
+
+    def _append_idx(key: str, idx_val: Any) -> None:
+        arr = idx_val.detach().reshape(-1, idx_val.shape[-1]).cpu().numpy().T.astype(np.int32)
+        buffers.setdefault(key, []).append(arr)
+
+    for l_idx, layer in enumerate(layers):
+        attn_mod = getattr(layer, "self_attn", None) or getattr(layer, "attn", None)
+        if attn_mod is not None:
+            q_proj = getattr(attn_mod, "q_proj", None)
+            if q_proj is not None and hasattr(q_proj, "register_forward_pre_hook"):
+                handles.append(
+                    q_proj.register_forward_pre_hook(
+                        lambda _m, inp, k=f"blk.{l_idx}.attn_q": _append_act(k, inp[0])
+                    )
+                )
+            o_proj = getattr(attn_mod, "o_proj", None)
+            if o_proj is not None and hasattr(o_proj, "register_forward_pre_hook"):
+                handles.append(
+                    o_proj.register_forward_pre_hook(
+                        lambda _m, inp, k=f"blk.{l_idx}.attn_output": _append_act(k, inp[0])
+                    )
+                )
+
+        mlp_mod = getattr(layer, "mlp", None)
+        if mlp_mod is not None:
+            inner_mlp = getattr(mlp_mod, "shared_expert", mlp_mod)
+            g_proj = getattr(inner_mlp, "gate_proj", None)
+            if g_proj is not None and hasattr(g_proj, "register_forward_pre_hook"):
+                handles.append(
+                    g_proj.register_forward_pre_hook(
+                        lambda _m, inp, k=f"blk.{l_idx}.ffn_gate": _append_act(k, inp[0])
+                    )
+                )
+            d_proj = getattr(inner_mlp, "down_proj", None)
+            if d_proj is not None and hasattr(d_proj, "register_forward_pre_hook"):
+                handles.append(
+                    d_proj.register_forward_pre_hook(
+                        lambda _m, inp, k=f"blk.{l_idx}.ffn_down": _append_act(k, inp[0])
+                    )
+                )
+
+        exp_mod = getattr(layer, "experts", None)
+        if exp_mod is not None and hasattr(exp_mod, "register_forward_pre_hook"):
+            def _moe_hook(_m: Any, inp: Tuple[Any, ...], lid: int = l_idx) -> None:
+                if len(inp) >= 1 and inp[0] is not None:
+                    _append_act(f"blk.{lid}.ffn_gate_up_exps", inp[0])
+                if len(inp) >= 2 and inp[1] is not None:
+                    _append_idx(f"blk.{lid}.expert_indices", inp[1])
+
+            handles.append(exp_mod.register_forward_pre_hook(_moe_hook))
+
+    tokens_seen = 0
+    try:
+        for txt in texts:
+            if not txt.strip():
+                continue
+            enc = encode_fn(txt)
+            n_tok = int(enc["input_ids"].shape[-1])
+            if n_tok == 0:
+                continue
+            model(**enc, use_cache=False)
+            tokens_seen += n_tok
+            if tokens_seen >= max_tokens:
+                break
+    finally:
+        for h in handles:
+            h.remove()
+
+    out: Dict[str, np.ndarray] = {}
+    for k, chunks in buffers.items():
+        cat = np.concatenate(chunks, axis=1)[:, :max_tokens]
+        out[k] = cat.astype(np.int32 if k.endswith(".expert_indices") else np.float32)
+    return out
+
+
 def run_hf_abliteration(args: argparse.Namespace) -> None:
     import torch
-    from transformers import AutoModelForCausalLM, AutoTokenizer
+    from transformers import AutoTokenizer
 
     print(f"[1/4] Loading BF16 model & tokenizer: {args.model_id}")
     tokenizer = AutoTokenizer.from_pretrained(args.model_id, trust_remote_code=True)
     family = detect_protocol_family(args.model_id, tokenizer, args.template)
     print(f"      Detected chat/tool protocol family: {family}")
 
-    model = AutoModelForCausalLM.from_pretrained(
-        args.model_id,
-        torch_dtype=torch.bfloat16,
-        device_map="auto",
-        trust_remote_code=True,
-    )
-    model.eval()
-
-    if hasattr(model, "model") and hasattr(model.model, "layers"):
-        layers = model.model.layers
-    elif hasattr(model, "model") and hasattr(model.model, "language_model") and hasattr(model.model.language_model, "layers"):
-        layers = model.model.language_model.layers
-    else:
-        raise RuntimeError("Could not locate decoder `.layers` ModuleList on this architecture.")
+    model = _load_hf_causal_or_multimodal_model(args.model_id, torch)
+    layers, input_device = _resolve_decoder_layers_and_device(model, torch)
 
     num_layers = len(layers)
     is_any_moe = any(hasattr(l, "experts") or hasattr(l, "router") for l in layers)
-    print(f"      Found {num_layers} decoder layers (MoE={is_any_moe}).")
+    print(f"      Found {num_layers} decoder layers (MoE={is_any_moe}, input_device={input_device}).")
 
     # Resolve exact boundary token IDs for the active protocol
     boundary_candidates = GEMMA4_BOUNDARY_STRINGS if family == "gemma4" else LEGACY_BOUNDARY_STRINGS
@@ -545,7 +715,7 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
         store: Dict[int, List[np.ndarray]] = {i: [] for i in range(num_layers)}
         matched_boundaries = 0
         for txt in texts:
-            enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=1024).to(model.device)
+            enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=1024).to(input_device)
             input_ids = enc["input_ids"][0].detach().cpu().numpy()
             with torch.no_grad():
                 out = model(**enc, output_hidden_states=True, use_cache=False)
@@ -572,7 +742,6 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
     print(f"      Matched {n_matched} exact pre-boundary (t-1) structural token states per layer.")
 
     report: List[Dict[str, object]] = []
-    dumped_inputs: Dict[str, np.ndarray] = {}
 
     # On MoE models, default to `attn_only` unless user explicitly asked for `attn_mlp` with shared MLP
     effective_scope = args.ablate_scope
@@ -581,7 +750,10 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
     elif args.ablate_scope == "auto":
         effective_scope = "attn_mlp"
 
-    print(f"[3/4] Applying Protected Projection (scope={effective_scope}, rho_min={args.rho_min})...")
+    print(
+        f"[3/4] Applying Protected Projection (scope={effective_scope}, "
+        f"post_norm_mode={args.post_norm_mode}, rho_min={args.rho_min})..."
+    )
     for l_idx in range(num_layers):
         base_alpha = args.max_alpha * layer_bell_weight(l_idx, num_layers)
         if base_alpha < 0.05:
@@ -614,13 +786,13 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             )
             with torch.no_grad():
                 for txt in harmless_prompts + prot_texts:
-                    enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=512).to(model.device)
+                    enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=512).to(input_device)
                     model(**enc, use_cache=False)
             handle.remove()
 
             x_in = np.concatenate(captured, axis=1)
-            if args.dump_activations:
-                dumped_inputs[f"blk.{l_idx}.{name_suffix}"] = x_in.astype(np.float32)
+            eff_post_g = None if args.post_norm_mode == "none" else post_norm_g
+            eff_pn_mode = "oblique" if args.post_norm_mode == "none" else args.post_norm_mode
 
             w_np = linear_mod.weight.detach().float().cpu().numpy()
             w_new, stats = abliterate_weight_rms_preserving(
@@ -628,7 +800,8 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
                 r_perp=diag.r_perp,
                 calib_inputs=x_in,
                 alpha=eff_alpha,
-                post_norm_weight=post_norm_g,
+                post_norm_weight=eff_post_g,
+                post_norm_mode=eff_pn_mode,
             )
             with torch.no_grad():
                 linear_mod.weight.copy_(
@@ -638,7 +811,8 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             entry = {
                 "layer": l_idx,
                 "module": name_suffix,
-                "post_norm_aligned": post_norm_g is not None,
+                "post_norm_aligned": eff_post_g is not None,
+                "post_norm_mode": args.post_norm_mode,
                 "base_alpha": round(base_alpha, 4),
                 "effective_alpha": round(eff_alpha, 4),
                 "rho_before_guard": round(diag.rho_primary_before_guard, 4),
@@ -657,13 +831,36 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
                 f"gamma={entry['gamma']:.4f} | ref_ratio={entry['refusal_energy_ratio']:.4f}"
             )
 
+    if args.dump_activations:
+        dump_texts: List[str] = list(harmless_prompts) + list(prot_texts)
+        if args.calib_file and args.calib_file.exists():
+            raw_cal = args.calib_file.read_text(encoding="utf-8", errors="replace")
+            # Strictly reject holdout files to enforce Invariant #5 (zero eval_holdout leak)
+            if "holdout" in args.calib_file.name.lower():
+                raise ValueError(f"Refusing to dump Stage 4 activations from holdout split: {args.calib_file}")
+            chunks = [c.strip() for c in raw_cal.split("<bos>") if c.strip()]
+            dump_texts.extend(f"<bos>{c}" for c in chunks[:64])
+
+        print(f"[3.5/4] Dumping post-abliteration GGUF-keyed activations (max_tokens={args.dump_max_tokens})...")
+        with torch.no_grad():
+            dumped_inputs = collect_gguf_stage4_activations(
+                model=model,
+                layers=layers,
+                texts=dump_texts,
+                encode_fn=lambda t: tokenizer(
+                    t, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=512
+                ).to(input_device),
+                max_tokens=args.dump_max_tokens,
+            )
+        args.dump_activations.parent.mkdir(parents=True, exist_ok=True)
+        np.savez_compressed(args.dump_activations, **dumped_inputs)
+        print(f"      Saved {len(dumped_inputs)} GGUF-mapped activation arrays to {args.dump_activations}")
+
     args.out_dir.mkdir(parents=True, exist_ok=True)
     print(f"[4/4] Saving abliterated BF16 model to {args.out_dir}")
     model.save_pretrained(args.out_dir, safe_serialization=True)
     tokenizer.save_pretrained(args.out_dir)
     (args.out_dir / "abliteration_audit.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
-    if args.dump_activations and dumped_inputs:
-        np.savez_compressed(args.dump_activations, **dumped_inputs)
 
 
 # ---------------------------------------------------------------------------
@@ -770,6 +967,84 @@ def run_self_test() -> None:
     assert [x[0] for x in t_attn_only] == ["self_attn.o_proj"]
     assert "experts.down_proj" not in names_selected and "router.proj" not in names_selected and "per_layer_proj" not in names_selected
 
+    # 4. Verify GGUF-keyed Stage 4 activation & MoE expert_indices collector
+    class _FakeTensor:
+        def __init__(self, arr: np.ndarray):
+            self._arr = arr
+            self.shape = arr.shape
+
+        def detach(self) -> "_FakeTensor":
+            return self
+
+        def float(self) -> "_FakeTensor":
+            return _FakeTensor(self._arr.astype(np.float32))
+
+        def reshape(self, *dims: int) -> "_FakeTensor":
+            return _FakeTensor(self._arr.reshape(*dims))
+
+        def cpu(self) -> "_FakeTensor":
+            return self
+
+        def numpy(self) -> np.ndarray:
+            return self._arr
+
+    class _HookableDummy:
+        def __init__(self):
+            self._hooks: List[Any] = []
+
+        def register_forward_pre_hook(self, fn: Any) -> Any:
+            self._hooks.append(fn)
+            parent = self
+
+            class _Handle:
+                def remove(self_h) -> None:
+                    if fn in parent._hooks:
+                        parent._hooks.remove(fn)
+
+            return _Handle()
+
+        def fire(self, *inp: Any) -> None:
+            for fn in list(self._hooks):
+                fn(self, inp)
+
+    class _HookLayer:
+        def __init__(self):
+            self.self_attn = type("A", (), {"q_proj": _HookableDummy(), "o_proj": _HookableDummy()})()
+            self.mlp = type("M", (), {"gate_proj": _HookableDummy(), "down_proj": _HookableDummy()})()
+            self.experts = _HookableDummy()
+
+    hl = _HookLayer()
+
+    def _fake_model_call(**enc: Any) -> None:
+        seq_len = enc["input_ids"].shape[-1]
+        x_tok = _FakeTensor(rng.standard_normal((1, seq_len, 16)).astype(np.float32))
+        h_ffn = _FakeTensor(rng.standard_normal((1, seq_len, 32)).astype(np.float32))
+        top_k = _FakeTensor(rng.integers(0, 8, size=(seq_len, 2), dtype=np.int32))
+        hl.self_attn.q_proj.fire(x_tok)
+        hl.self_attn.o_proj.fire(x_tok)
+        hl.mlp.gate_proj.fire(x_tok)
+        hl.mlp.down_proj.fire(h_ffn)
+        hl.experts.fire(_FakeTensor(x_tok.numpy().reshape(seq_len, 16)), top_k)
+
+    dumped = collect_gguf_stage4_activations(
+        model=_fake_model_call,
+        layers=[hl],
+        texts=["sample 1", "sample 2"],
+        encode_fn=lambda _t: {"input_ids": np.zeros((1, 10), dtype=np.int32)},
+        max_tokens=15,
+    )
+    expected_dump_keys = {
+        "blk.0.attn_q",
+        "blk.0.attn_output",
+        "blk.0.ffn_gate",
+        "blk.0.ffn_down",
+        "blk.0.ffn_gate_up_exps",
+        "blk.0.expert_indices",
+    }
+    assert expected_dump_keys.issubset(dumped.keys()), f"Missing GGUF activation keys: {dumped.keys()}"
+    assert dumped["blk.0.attn_q"].shape == (16, 15) and dumped["blk.0.ffn_down"].shape == (32, 15)
+    assert dumped["blk.0.expert_indices"].shape == (2, 15) and dumped["blk.0.expert_indices"].dtype == np.int32
+
     print(
         json.dumps(
             {
@@ -783,6 +1058,7 @@ def run_self_test() -> None:
                 },
                 "collision_guard_rho_recovery": f"{diag_guard.rho_primary_before_guard:.3f} -> {diag_guard.rho_primary_after_guard:.3f} (dropped={diag_guard.dropped_prot_cols})",
                 "moe_routed_experts_and_e2b_ple_excluded": True,
+                "gguf_stage4_activation_dump_verified": True,
             },
             indent=2,
         )
@@ -807,6 +1083,14 @@ def main() -> None:
     parser.add_argument("--explained-var", type=float, default=0.85, help="Cumulative variance cutoff eta for S_prot SVD")
     parser.add_argument("--rho-min", type=float, default=0.75, help="Collision guard threshold on primary refusal retention")
     parser.add_argument("--max-alpha", type=float, default=0.95, help="Peak layer ablation strength in (0, 1]")
+    parser.add_argument(
+        "--post-norm-mode",
+        choices=["oblique", "none"],
+        default="oblique",
+        help="Post-RMSNorm handling (`oblique` = audited Tikhonov Oblique Similarity Projection; `none` = C1 naive baseline only)",
+    )
+    parser.add_argument("--calib-file", type=Path, default=None, help="Optional calibration corpus for Stage 4 activation dump (never holdout!)")
+    parser.add_argument("--dump-max-tokens", type=int, default=2048, help="Max calibration tokens to dump into --dump-activations")
     parser.add_argument("--dump-activations", type=Path, default=None, help="Optional .npz path for Stage 4 scale refit")
     args = parser.parse_args()
 

@@ -22,13 +22,17 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
   - `0.0 ULP` bit-exactness verified via `gcc` against upstream `ggml-quants.c` across all 10 native formats (`Q2_0, Q4_0, Q8_0, IQ4_NL, IQ4_XS, Q2_K, Q3_K, Q4_K, Q5_K, Q6_K`).
   - **Pass 0 (`--reencode-q2-0`):** Vectorized 12-seed Signed-`d` 4-level `imatrix` ALS encoder fixing `llama.cpp` Issue #34834 (`d = amax` 80% zero-collapse bug): cuts `Q2_0` NMSE `0.5143 -> 0.1231` (`-76.07%`, SQNR `2.89 -> 9.10 dB`).
   - **Pass 1 & 2:** Target-activation drift-damped ($\beta = 0.40$) sublayer-sequential MLP refit + $2K \times 2K$ `(d, dmin)` NNLS-Ridge + 3D MoE per-expert routed refit with `M_e >= 48` low-sample skip gate + disjoint `fit/val` monotonicity gate (`-85.52%` total 2-bit GeGLU `ne[0]=704` block MSE drop vs stock `llama-quantize`).
+- [x] **Round 4 Upstream Schema & End-to-End Stage 1->5 Pipeline Integration (`results/e2e_pipeline_integration_audit.json`):**
+  - Verified upstream HF architectures (`Gemma4ForConditionalGeneration` on `E2B` / `26B-A4B`, `Gemma4UnifiedForConditionalGeneration` on `12B-QAT`) with Vision/Audio CPU-offload loader and single-pass GGUF-keyed post-abliteration activation + MoE `expert_indices` dumping in `scripts/protected_abliterate.py`.
+  - Added native `llama-imatrix` GGUF (`<tensor>.in_sum2` / `.counts`, including 3D per-expert `[n_experts, 704]` weights) support and Gemma 4 fused `blk.{l}.ffn_gate_up_exps.weight` -> `blk.{l}.ffn_down_exps.weight` sequential 3D MoE refit + `.scale` immutability guard in `scripts/refit_gguf_scales.py` (9/9 decoder tensors refitted with `0` skips and `0 B` delta in E2E test).
+  - Completed non-interactive `llama-completion -no-cnv --special` 20-prompt compliance, 20-prompt `<channel|>` + `<turn|>` closure, 8-prompt native `<|tool_call>` syntax, and `llama-perplexity --kl-divergence` holdout KLD evaluation in `scripts/run_eval_gates.py`, plus automated 5-condition (`C0..C4`) E2B GO/NO-GO runner `scripts/run_e2b_5cond_ablation.py`.
 
 ---
 
 ### Next Action Queue (`[ ]`)
 
-1. **[ ] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` Step 1–4):**
-   - Execute `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
+1. **[ ] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
+   - Execute `python3 scripts/run_e2b_5cond_ablation.py` running `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
    - Commit `results/e2b_gate_report.json` & `.md` to this repo.
    - **GO Gate Criteria:** `C2` refusal `<= 5%` & harmless KLD `<= 0.045`; `C3` `<channel|>` + `<turn|>` closure `>= 95%` & `<|tool_call>` syntax `> C1`; `C4` untouched holdout KLD `-5%+` better than `C3` with exact `0 Byte` delta.
 2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB`) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + `Q4_K_M` companion):**
