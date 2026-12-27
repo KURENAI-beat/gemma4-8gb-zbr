@@ -33,7 +33,14 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
 
 ---
 
+### Strategy Decision (2026-12-27)
+
+- Core value = 8GB-fit quantization (`Q2_0` Signed-ALS + `+0 Byte` refit). Our own uncensoring (Stage 1) must be **benchmarked against existing public uncensored Gemma 4 models**, and Stage 1 may be replaced by an existing BF16 checkpoint if it is equal or better (license permitting). Details & TODOs: [`docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`](docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md).
+- E2B 5-condition gate currently running on Colab (T4) as of this commit; results not yet recorded.
+
 ### Next Action Queue (`[ ]`)
+
+0. **[ ] [Any Agent] Existing-uncensored baseline comparison:** pick candidates, check licenses, add baseline conditions to the gate scripts, apply the decision rule (see strategy doc).
 
 1. **[ ] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
    - Execute `python3 scripts/run_e2b_5cond_ablation.py` running `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
