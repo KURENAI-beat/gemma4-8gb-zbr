@@ -1,10 +1,10 @@
 # STATUS.md — Live Multi-Agent Progress Board
 
-Last Updated: `2026-12-27` (by Antigravity Architect Agent)
+Last Updated: `2026-12-28` (by Antigravity Architect Agent)
 
 ---
 
-## Current Phase: **Phase 2 — Proxy Gate (`E2B`) on Google Colab -> Production `12B-QAT` & `26B-A4B`**
+## Current Phase: **Phase 2 — `E2B` 5-Condition Gate Completed (`NO-GO` Diagnostic) -> Remediation & Existing-Uncensored Baseline Comparison -> Production `12B-QAT` & `26B-A4B`**
 
 ### Completed Milestones (`[x]`)
 - [x] **Hardware & Base Model Audit:** Locked pure Offload-0 (`<= 7,800 MiB` peak VRAM on 8,188 MiB RTX 4060 Laptop at 16k `q8_0` KV) targeting:
@@ -34,6 +34,17 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
   - Source-verified all 4 upstream `llama.cpp` `Q2_0` inference paths (`vec_dot_q2_0_q8_1`, `ggml_cuda_mmq_load_tiles_q2_0`, `dequantize_q2_0`, `ggml_vec_dot_q2_0_q8_0_generic`) treat `block_q2_0.d` as signed FP16 -> float with zero unsigned/abs assumptions; added negative-`d` testing to `verify_c_reference_parity()` and default `--atomic` temp-file swap to `scripts/refit_gguf_scales.py`.
   - Hardened `notebooks/colab_pipeline.ipynb` (ephemeral `http.extraheader` auth so PAT never persists in `.git/config`; Drive copy restricted to final quantized GGUFs, never 52GB `teacher_bf16.gguf`; Google Drive `llama.cpp` binary cache per `sm_XX` + `-DGGML_CUDA_FA_ALL_QUANTS=OFF`) and added `--fail-on-gate` exit code 2 to `scripts/run_eval_gates.py`.
   - Credited **Myric** (prior `Q2_0` + `imatrix` dense-PTQ work) and qualified synthetic Gaussian / pre-RMSNorm numerator metrics honestly across `README.md`, `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`, and Model Cards.
+- [x] **Colab `T4 High-RAM` Live `E2B` 5-Condition Gate Run (`results/e2b_gate_report.{json,md}`, `results/e2b_c4_refit_details.json`, commit `11d737a`):**
+  - Model: `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized` (`llama.cpp` CUDA `sm_75`, cached at `MyDrive/gemma4_8gb_zbr_artifacts/llama_bin_cache_sm75.tar.gz`; `C4_*.gguf` exported to Drive).
+  - **Key Proven Wins (Live NVIDIA CUDA):**
+    - **`C0` (stock `Q2_0`, `1.5309 GiB`) emitted corrupt UTF-8 (`0xc2`), Mean KLD `8.625072`, Median `8.249034`, `<|tool_call>` `0.0`.**
+    - **`C3` (Oblique + `--dkl-probe` + `Signed-Q2_0` ALS, `1.5019 GiB`) worked cleanly on live CUDA T4 with `neg_d_share = 0.537..0.576`:** all 35 real `ffn_down` layers cut Weight MSE `-68.10%` to `-73.21%`, Holdout **Mean KLD `8.625072 -> 1.15687` (`-86.59%`)**, **Median KLD `8.249034 -> 0.575163` (`-93.03%`)**, `tg128 = 87.36 tok/s`, zero MM/legacy-tag leaks, exact `chat_template` SHA-256 match.
+    - **`C4` (`C3` + `+0 Byte` Sequential Scale Refit on `190` tensors, `1.5019 GiB`, `byte_delta = 0 B`):** recovered **`<|tool_call>` syntax `12.5% -> 100.0%` (`8/8`, matching BF16 `C2`!)** and improved **Median KLD (`0.575163 -> 0.560075`), P99 KLD (`7.225813 -> 7.147544`), and Max KLD (`15.001544 -> 14.910882`)** (`tg128 = 88.56 tok/s`).
+  - **Why Verdict = `NO-GO` (3 Clear Remediation Items):**
+    1. `gemma4_closure_rate` hit `0.05` even on BF16 `C2` because `<turn|>` is an EOG stop token stripped by `llama-completion` (and/or truncated at `n_predict=256`) — evaluator bug, not model failure.
+    2. `C4` Mean KLD rose slightly (`1.15687 -> 1.170558`, **`+1.183%`** vs target `-5%+`): refitting `190` tensors aggressively (`rel_lambda=2e-3`) on the small 26-conversation synthetic corpus overfitted tail tokens even as Median/P99/Max/Tool improved.
+    3. `C2` (Oblique BF16) achieved Median KLD `0.022511` / Refusal `0.0` / Tool `1.0`, but **Mean KLD `0.228741`** (`p99 = 4.362039`, target `<= 0.045`): motivates tuning `max_alpha` / `tikhonov_rel` AND benchmarking existing public uncensored BF16 checkpoints.
+  - Also fixed in this session (`eb0e96b`, `5162feb`, `cd6299a`, `4ea9b46`, `a52b068`): Gemma 4 Jinja dict tool-response serialization, `--use-temp-file` atomic BF16 conversion, E2B PLE `q2_k` pin + `stock_hf` reuse + `work/data` isolation, GGUF v3 4D trailing-`1` squeeze, UTF-8 `errors="replace"` in eval subprocesses, and `C4` artifact caching.
 
 ---
 
@@ -41,16 +52,18 @@ Last Updated: `2026-12-27` (by Antigravity Architect Agent)
 
 - Core value = 8GB-fit quantization (`Q2_0` Signed-ALS + `+0 Byte` refit). Our own uncensoring (Stage 1) must be **benchmarked against existing public uncensored Gemma 4 models**, and Stage 1 may be replaced by an existing BF16 checkpoint if it is equal or better (license permitting). Details & TODOs: [`docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md`](docs/STRATEGY_EXISTING_UNCENSORED_BASELINE.md).
 - **Hugging Face 10k+ DL Multi-Quant Packaging Strategy (`2026-12-27`):** Verified Hub GGUF download counting mechanics (all `.gguf` `GET`/`HEAD` requests summed per repo) and 33-repo Gemma 4 market baselines (`0` existing `< 7.0 GiB` `26B-A4B` GGUFs; smallest is `7.72 GiB` `IQ1_S`). Locked **2 separate HF repositories** (`26B-A4B` vs `12B-QAT`, never mixed in one repo) with a **5-quant ladder inside each repo** (`8GB Hero` + `Q3_K_M` + `Q4_K_M` Ollama default + `Q6_K` + `Q8_0`, automated via `BUILD_COMPANION_LADDER=1` in `recipes/run_full_pipeline.sh`). Details: [`docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md`](docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md) & [`results/hf_gemma4_market_and_packaging_audit_2026-12-27.json`](results/hf_gemma4_market_and_packaging_audit_2026-12-27.json).
-- E2B 5-condition gate currently running on Colab (T4) as of this commit; results not yet recorded.
+- E2B 5-condition gate completed on Colab `T4 High-RAM` (`2026-12-27`, commit `11d737a`, verdict **`NO-GO`** — see Completed Milestones above and [`results/e2b_gate_report.md`](results/e2b_gate_report.md)).
 
 ### Next Action Queue (`[ ]`)
 
 0. **[ ] [Any Agent] Existing-uncensored baseline comparison:** pick candidates, check licenses, add baseline conditions to the gate scripts, apply the decision rule (see strategy doc).
 
-1. **[ ] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
-   - Execute `python3 scripts/run_e2b_5cond_ablation.py` running `C0` (Stock 2.6 bpw), `C1` (Naive Abliteration + Stock 2.6 bpw), `C2` (Oblique Protected BF16), `C3` (Oblique + 4-Pillar `--dkl-probe` + `Signed-Q2_0`), `C4` (`C3` + `+0 Byte` Sequential Scale Refit) on `unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`.
-   - Commit `results/e2b_gate_report.json` & `.md` to this repo.
-   - **GO Gate Criteria:** `C2` refusal `<= 5%` & harmless KLD `<= 0.045`; `C3` `<channel|>` + `<turn|>` closure `>= 95%` & `<|tool_call>` syntax `> C1`; `C4` untouched holdout KLD `-5%+` better than `C3` with exact `0 Byte` delta.
+1. **[x] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
+   - Completed on `T4 High-RAM` (`results/e2b_gate_report.{json,md}`, `results/e2b_c4_refit_details.json`). Verdict: **`NO-GO`** (diagnostics captured cleanly).
+   - **Remediation Queue (before Production `12B` / `26B-A4B`):**
+     - [ ] Fix `scripts/run_eval_gates.py` `check_gemma4_closure()` for Gemma 4 EOG `<turn|>` stripping (verify `C2` BF16 reaches `>= 0.95`) and raise `n_predict` for `<|think|>` prompts.
+     - [ ] Replace the 26-conversation synthetic corpus in `build_4pillar_corpus.py` with real multi-hundred-sample calibration/holdout data (Japanese / code / tool / compliance) and retune Stage 4 `rel_lambda` / tensor scope so `C4` improves **Mean KLD** (not just Median/P99/Max/Tool).
+     - [ ] Tune Stage 1 `max_alpha` / `tikhonov_rel` (or adopt an existing uncensored BF16 base per Action #0) to bring `C2` Mean KLD down toward `<= 0.045`.
 2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
    - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`.
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.

@@ -21,8 +21,20 @@
     }
   },
   "transcribed_c_parity_test_includes_negative_d": true,
+  "live_cuda_verification": {
+    "device": "Tesla T4 (sm_75, 15360 MiB, High-RAM VM)",
+    "model": "unsloth/gemma-4-E2B-it-qat-q4_0-unquantized (C3 & C4)",
+    "neg_d_block_share_range": [0.537, 0.576],
+    "ffn_down_weight_mse_reduction_pct_range": [68.10, 73.21],
+    "holdout_mean_kld_c0_to_c3": "8.625072 -> 1.15687 (-86.59%)",
+    "holdout_median_kld_c0_to_c3": "8.249034 -> 0.575163 (-93.03%)",
+    "tg128_tok_s_c3": 87.36,
+    "tg128_tok_s_c4": 88.56,
+    "tool_call_rate_c0_c3_c4": "0.0 -> 0.125 -> 1.0",
+    "evidence": "results/e2b_gate_report.json"
+  },
   "pending_runtime_verification": [
-    "Live CUDA execution check on Colab T4 / A100 & RTX 4060 Laptop (Phase 2/3)",
+    "RTX 4060 Laptop (sm_89, Bazzite Linux) live check with 26B-A4B / 12B-QAT (Phase 3)",
     "Ollama (v0.40.26+) & LM Studio runtime verification with signed-d Q2_0 GGUF (Phase 3)"
   ]
 }
