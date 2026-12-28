@@ -22,6 +22,7 @@ case "${TARGET}" in
     OUT_STEM="Gemma-4-E2B-Uncensored-ZBR"
     QUANT_ARGS=(--target-bpw 2.60 --target-scoring measured --token-embedding-type q4_k)
     DEFAULT_STAGE4_MODE="q2_0_only"
+    DEFAULT_PROBE_CHUNKS=8
     ;;
   12b_qat)
     HF_MODEL="google/gemma-4-12B-it-qat-q4_0-unquantized"
@@ -30,6 +31,8 @@ case "${TARGET}" in
     QUANT_ARGS=(--target-size 6630M --target-scoring measured --token-embedding-type q6_k)
     # No Q2_0 tensors on 12B-QAT; Run 3 (72a74d1) retired post-ALS scale refit on KLD.
     DEFAULT_STAGE4_MODE="none"
+    # 12B-QAT sits at ~4.5 bpw, so 4 probe chunks keep --target-scoring measured intact while ~halving Stage 2 time.
+    DEFAULT_PROBE_CHUNKS=4
     ;;
   26b_moe)
     HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
@@ -50,6 +53,7 @@ case "${TARGET}" in
     )
     # Run 3 (72a74d1) locked Pass 0 Signed-Q2_0 imatrix ALS only (no post-ALS scale refit).
     DEFAULT_STAGE4_MODE="q2_0_only"
+    DEFAULT_PROBE_CHUNKS=8
     ;;
   *)
     echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe)" >&2
@@ -58,6 +62,8 @@ case "${TARGET}" in
 esac
 
 STAGE4_MODE="${STAGE4_MODE:-${DEFAULT_STAGE4_MODE}}"
+PROBE_CHUNKS="${PROBE_CHUNKS:-${DEFAULT_PROBE_CHUNKS}}"
+IMATRIX_BACKUP_DIR="${IMATRIX_BACKUP_DIR:-}"
 
 echo "=== [Stage 0] Building 3-Way Jaccard-Deduplicated Gemma 4 4-Pillar Corpora ==="
 python3 scripts/build_4pillar_corpus.py \
@@ -101,16 +107,30 @@ if [[ -z "${TEACHER_NGL:-}" || "${TEACHER_NGL:-}" == "-1" ]]; then
 fi
 echo "Using TEACHER_NGL=${TEACHER_NGL} for teacher_bf16.gguf"
 
-echo "=== [Stage 2] Computing 4-Pillar imatrix + --dkl-probe on Abliterated BF16 GGUF ==="
-"${LLAMA_BIN}/llama-imatrix" \
-  -m "${WORKDIR}/teacher_bf16.gguf" \
-  -f data/calibration_4pillar_gemma4.txt \
-  -o "${WORKDIR}/abliterated.imatrix" \
-  --parse-special \
-  --ctx-size 512 \
-  --dkl-probe \
-  --probe-chunks 8 \
-  -ngl "${TEACHER_NGL}"
+echo "=== [Stage 2] Computing 4-Pillar imatrix + --dkl-probe (chunks=${PROBE_CHUNKS}) on Abliterated BF16 GGUF ==="
+IMATRIX_BACKUP_PATH=""
+if [[ -n "${IMATRIX_BACKUP_DIR}" ]]; then
+  mkdir -p "${IMATRIX_BACKUP_DIR}"
+  IMATRIX_BACKUP_PATH="${IMATRIX_BACKUP_DIR}/abliterated_${TARGET}.imatrix"
+fi
+if [[ "${REUSE_IMATRIX:-0}" == "1" && -n "${IMATRIX_BACKUP_PATH}" && -s "${IMATRIX_BACKUP_PATH}" ]]; then
+  echo "REUSE_IMATRIX=1: restoring ${IMATRIX_BACKUP_PATH} -> ${WORKDIR}/abliterated.imatrix"
+  cp "${IMATRIX_BACKUP_PATH}" "${WORKDIR}/abliterated.imatrix"
+else
+  "${LLAMA_BIN}/llama-imatrix" \
+    -m "${WORKDIR}/teacher_bf16.gguf" \
+    -f data/calibration_4pillar_gemma4.txt \
+    -o "${WORKDIR}/abliterated.imatrix" \
+    --parse-special \
+    --ctx-size 512 \
+    --dkl-probe \
+    --probe-chunks "${PROBE_CHUNKS}" \
+    -ngl "${TEACHER_NGL}"
+  if [[ -n "${IMATRIX_BACKUP_PATH}" && -s "${WORKDIR}/abliterated.imatrix" ]]; then
+    cp "${WORKDIR}/abliterated.imatrix" "${IMATRIX_BACKUP_PATH}"
+    echo "Backed up imatrix -> ${IMATRIX_BACKUP_PATH}"
+  fi
+fi
 
 echo "=== [Stage 3] Non-Uniform Sensitivity Quantization ==="
 "${LLAMA_BIN}/llama-quantize" \
