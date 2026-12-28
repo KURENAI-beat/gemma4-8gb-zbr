@@ -79,7 +79,7 @@
 
 ## 2. Antigravity 側での確認・対応チェックリスト
 
-- [ ] `recipes/run_full_pipeline.sh` & `scripts/run_eval_gates.py`: GPU VRAM 容量に応じた動的 `-ngl` 算出（`A100 40GB` × `26B BF16` / `L4 22.5GB` × `12B BF16` OOM 回避）
-- [ ] `recipes/run_full_pipeline.sh` & `notebooks/colab_pipeline.ipynb`: Stage 1.5 直後の `abliterated_bf16` 削除、Stage 5 先行実行＋`*-pre-refit.gguf` 削除、Companion 4 本の HF staging repo 逐次アップロード＆ローカル削除（＋`BUILD_COMPANION_LADDER=1` 対応）
-- [ ] `docs/model_cards/HF_README_26B_A4B_8GB.md` & `HF_README_12B_QAT_8GB.md`: `STAGE4_MODE=q2_0_only` / `none` 確定仕様への記述更新
-- [ ] Stage 5 出力ファイル名（`colab_12b_qat.json` / `colab_26b_moe.json`）と KLD 基準ラベルの統一、セルフテスト 5 本通過確認後に Phase 3 Colab 本番実行へ進行
+- [x] `recipes/run_full_pipeline.sh` & `scripts/run_eval_gates.py`: GPU VRAM 容量に応じた動的 `-ngl` 算出（`A100 40GB` × `26B BF16` -> `22`、`L4 22.5GB` × `12B BF16` -> `37`、`A100 80GB` / 量子化後 -> `99`、ユニットテスト検証済み）
+- [x] `recipes/run_full_pipeline.sh` & `notebooks/colab_pipeline.ipynb`: Stage 1.5 直後の `abliterated_bf16` 削除（`CLEAN_HF_CACHE=1` 対応）、Stage 5 先行実行＋`*-pre-refit.gguf` / `base_holdout.logits` 削除、Companion 4 本の HF staging repo 逐次アップロード＆ローカル削除（`results/colab_<target>_companions.json` 記録、Drive は `*8GB-ZBR*.gguf` Hero 単体のみコピー、`BUILD_COMPANION_LADDER=1` デフォルト化）
+- [x] `docs/model_cards/HF_README_26B_A4B_8GB.md` & `HF_README_12B_QAT_8GB.md`: `STAGE4_MODE=q2_0_only` / `none` 確定仕様への記述更新＆ Run 3 Ablation Note 追記
+- [x] Stage 5 出力ファイル名（`colab_12b_qat.json` / `colab_26b_moe.json`）と KLD 基準ラベル（`abliterated_bf16_teacher`）の統一、セルフテスト 5 本 + `bash -n` + `.ipynb` JSON 検証済み（Phase 3 Colab 本番実行準備完了）

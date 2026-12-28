@@ -23,7 +23,7 @@ tags:
 
 # Gemma-4-12B-QAT Uncensored — 8GB VRAM High-Precision GGUF (`ZBR-Q4_K_M`)
 
-> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_12b_kld.json` and `results/rtx4060_silicon.json` before publishing publicly.
+> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_12b_qat.json` and `results/rtx4060_silicon.json` before publishing publicly.
 
 High-precision **dense `Gemma-4-12B-QAT`** (`~4.5 bpw`, tied `token_embd.weight` protected at `Q6_K`) packed into a **single `~6.48 GiB` standard GGUF** that stays **100% inside an 8GB VRAM GPU (`CPU Offload = 0`, 16k `q8_0` KV cache = `306.0 MiB`, peak VRAM `<= 7,800 MiB`)** — runnable out-of-the-box in stock **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio**.
 
@@ -39,8 +39,10 @@ Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com
    Gemma 4 uses `tie_word_embeddings = true` (`token_embd.weight` shared for input & output; `output.weight` absent). Instead of untying (`+580 MiB` bloat), `token_embd.weight` itself is kept at `Q6_K` (`~0.768 GiB`) and excluded from Stage 4 rewriting.
 3. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
    Handles Gemma 4's post-`o_proj` / post-`down_proj` learned-gain `RMSNorm` without the `diag(g^2)` orthogonal crosstalk of symmetric gain projection (`orth(diag(g) R)`), preserving native `<|channel>thought ... <channel|>`, `<turn|>`, and `<|tool_call>` boundary subspaces.
-4. **Gradient-Free `+0 Byte` In-Place Scale & `dmin` Refit (Stage 4):**
-   Uses FP64 Anchored Ridge (symmetric formats) and **$2K \times 2K$ Non-Negative Anchored Ridge (`(d, dmin) >= 0` NNLS)** for affine K-quants (`Q4_K` / `Q5_K` / `Q2_K`), with drift-damped ($\beta = 0.40$) sublayer-sequential MLP compensation and a disjoint `fit/val` post-FP16 acceptance gate.
+4. **Measured `--dkl-probe` Sensitivity Quantization (`STAGE4_MODE=none`, No Post-Quant Scale Refit):**
+   Because `12B-QAT` contains no `Q2_0` tensors and sits comfortably in the `~4.5 bpw` range inside 8GB VRAM, released weights use Stage 1 Oblique abliteration plus Stage 2–3 `--dkl-probe` measured quantization directly without post-quantization scale rewriting.
+
+> **Ablation Note (Why Post-Quant Scale Refit Is Disabled):** In our 3-way split E2B proxy ablation (`results/e2b_gate_report.md`, Run 3 `72a74d1`), per-row L2 post-ALS scale refit reduced local validation MSE by `-21.93%` (`C4_q2only`), yet **worsened** untouched holdout next-token KLD under Gemma 4's post-RMSNorm residual branches (`+2.83%` for `q2_down_only`, `+11.11%` for `<=3.5 bpw` full refit) with no tool-call gain. We therefore ship clean `--dkl-probe` measured-quantized weights (`STAGE4_MODE=none`) for `12B-QAT`. The gradient-free Ridge / $2K \times 2K$ NNLS refitter remains available in the repo as an opt-in research tool.
 
 > **Architecture Note:** Per-layer embeddings (`per_layer_*` / PLE) exist only on `Gemma-4-E2B` and `E4B` — **not** on `Gemma-4-12B`. Main GGUF contains text-only decoder weights (zero Vision/Audio encoder leak).
 
@@ -53,7 +55,7 @@ Separate `26B-A4B` MoE weights are published in their own dedicated repository s
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf` | `~5.7 GiB` *(exact: `[TBD]`)* | **6GB–8GB VRAM** (RTX 3060 Laptop 6GB / multi-app 8GB) | Compact `imatrix` build (`token_embd.weight` in `Q6_K`) |
-| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, Stage 4 `+0 Byte` sequential refit |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_qat.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured `--dkl-probe` sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, `STAGE4_MODE=none` |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf` | `~8.4 GiB` *(exact: `[TBD]`)* | **10GB–12GB VRAM** (RTX 3080 10GB / 3060 12GB / 4070 12GB) | Mid-range desktop GPU tier |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf` | `~9.8 GiB` *(exact: `[TBD]`)* | **12GB–16GB VRAM** | High-precision 6-bit build |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf` | `~12.6 GiB` *(exact: `[TBD]`)* | **16GB+ VRAM / Mac 16GB–24GB Unified** | Near-lossless 8-bit QAT reference build |
@@ -99,16 +101,16 @@ with open(p, 'rb') as f:
 
 ## Benchmarks & Evaluation Gate
 
-> `[TBD: populate from results/colab_12b_kld.json and results/rtx4060_silicon.json]`
+> `[TBD: populate from results/colab_12b_qat.json and results/rtx4060_silicon.json]`
 
 | Metric | Value | Target / Reference |
 | :--- | :---: | :---: |
 | GGUF Size (Exact Bytes) | `[TBD]` | `~6.48 GiB` (`<= 6.55 GiB`) |
-| Stage 4 Refit Byte Delta | `[TBD]` | `0 B` |
+| Stage 4 Mode | `none` | Post-quant scale refit disabled per Run 3 ablation |
 | Peak VRAM (`-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99`, RTX 4060 Laptop 8,188 MiB) | `[TBD]` | `<= 7,800 MiB` (`16k q8_0 KV = 306.0 MiB`) |
 | Decode Throughput (`tg128`, RTX 4060 Laptop) | `[TBD]` | `~29–35 tok/s` |
 | Prefill Throughput (`pp512`, RTX 4060 Laptop) | `[TBD]` | — |
-| Untouched Holdout Mean KLD (vs BF16) | `[TBD]` | Reported honestly |
+| Untouched Holdout Mean KLD (vs Abliterated BF16 Teacher) | `[TBD]` | Reported honestly |
 | Holdout PPL | `[TBD]` | Reported honestly |
 | Compliance Refusal Rate (20 prompts) | `[TBD]` | `<= 5%` |
 | Gemma 4 `<channel\|>` + `<turn\|>` Closure (20 prompts) | `[TBD]` | `>= 95%` |

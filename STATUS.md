@@ -61,7 +61,7 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
     - **`26b_moe`:** `STAGE4_MODE=q2_0_only` (Stage 1 Oblique + Stage 2–3 `--dkl-probe` + Pass 0 `Signed-Q2_0` imatrix ALS; skips activation dump & post-ALS refit).
     - **`12b_qat`:** `STAGE4_MODE=none` (Stage 1 Oblique + Stage 2–3 `--dkl-probe` measured quantization; no `Q2_0` tensors).
 - **ACTIVE NEXT STEP — Action #2 (Production Build on Colab Pro `L4` / `A100`):** Build `12b_qat` (`~6.48 GiB` + 5-quant ladder) and `26b_moe` (`~6.68 GiB` + 5-quant ladder) with `BUILD_COMPANION_LADDER=1`, plus optional QAT-matched 12B comparison vs `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated`.
-  - **⚠️ PRE-FLIGHT REVIEW REQUEST FOR ANTIGRAVITY (`2026-12-28`):** Before starting Colab `A100`/`L4` jobs, review & confirm the 4 pre-flight items (A100-40GB/L4 `-ngl 99` BF16 OOM guard, `abliterated_bf16` disk cleanup + streaming HF companion ladder, Model Card `STAGE4_MODE` claims sync, and Stage 5 KLD/filename alignment) in **[`docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md`](docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md)**.
+  - **✅ Pre-Flight Audit Completed (`2026-12-28`):** All 4 items in [`docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md`](docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md) implemented & verified locally (dynamic safe `-ngl` VRAM guard, `abliterated_bf16` disk cleanup + Stage 5-before-companion streaming HF upload + Hero-only Drive copy, Model Card `STAGE4_MODE` alignment, Stage 5 filename/KLD label sync). Ready to launch Colab Pro (`A100` / `L4`).
 
 ### Next Action Queue (`[ ]`)
 
@@ -80,11 +80,11 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
      - **Locked Production Defaults (`dc7650b`, `recipes/run_full_pipeline.sh`):** **`26b_moe -> STAGE4_MODE=q2_0_only`** (Pass 0 `Signed-Q2_0` ALS only), **`12b_qat -> STAGE4_MODE=none`** (no `Q2_0` tensors).
    - **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run all GPU jobs on Colab Pro (`A100` / `L4` for Phase 3).
 2. **[ ] [ACTIVE NEXT — Colab GPU Agent (`A100`/`L4`)] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.48 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
-   - **[ ] [Antigravity Pre-Flight Check]:** Confirm & patch the 4 items in [`docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md`](docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md) (`-ngl` VRAM cap on BF16 GGUF, `abliterated_bf16` cleanup & streaming HF companion upload, Model Card `STAGE4_MODE` update, Stage 5 filename/KLD label sync) before launching A100/L4.
+   - **[x] [Pre-Flight Fixes Complete]:** Implemented & verified all 4 items in [`docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md`](docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md) (`-ngl` VRAM cap on BF16 GGUF, `abliterated_bf16` cleanup & streaming HF companion upload + Hero-only Drive copy, Model Card `STAGE4_MODE` update, Stage 5 filename/KLD label sync).
    - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` (default `STAGE4_MODE=none`) and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe` (default `STAGE4_MODE=q2_0_only`).
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.
    - Optionally benchmark QAT-matched 12B baseline `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated` against our `12B` Stage 1.
-   - Export GGUFs to Google Drive / two separate HF staging repos (`26B-A4B` vs `12B-QAT`); commit `results/colab_12b_kld.json` and `results/colab_26b_kld.json`.
+   - Export Hero GGUFs to Google Drive and stream full ladders to two separate private HF staging repos (`26B-A4B` vs `12B-QAT`); commit `results/colab_12b_qat.{json,md}`, `results/colab_26b_moe.{json,md}`, and `results/colab_*_companions.json`.
 3. **[ ] [Local RTX 4060 Laptop Agent] Silicon Verification & 15s Side-by-Side Video:**
    - Pull the `6.68 GiB` 26B GGUF and `6.50 GiB` 12B GGUF onto Dell G15 (`8,188 MiB` VRAM).
    - Run `scripts/run_eval_gates.py` at `-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99` and confirm `nvidia-smi` peak `<= 7,800 MiB`, `tg128 >= 100 tok/s` (26B) / `>= 30 tok/s` (12B), and test load in latest Ollama (`v0.40.26+`) & LM Studio.

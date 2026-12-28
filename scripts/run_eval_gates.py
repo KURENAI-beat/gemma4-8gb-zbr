@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import re
 import struct
 import subprocess
@@ -378,18 +379,101 @@ def parse_perplexity_and_kld_output(output_text: str) -> Dict[str, float]:
     return metrics
 
 
+def query_gpu_total_vram_mib(gpu_index: int = 0) -> Optional[float]:
+    """Return total GPU VRAM in MiB via `nvidia-smi`, or None if unavailable."""
+    cmd = [
+        "nvidia-smi",
+        "-i",
+        str(gpu_index),
+        "--query-gpu=memory.total",
+        "--format=csv,noheader,nounits",
+    ]
+    try:
+        out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL).strip()
+        if out:
+            return float(out.splitlines()[0].strip())
+    except Exception:
+        return None
+    return None
+
+
+def compute_safe_ngl_from_stats(
+    gguf_mib: float,
+    n_layers: int,
+    tok_embd_mib: float,
+    gpu_vram_mib: float,
+    reserve_mib: float = 4500.0,
+) -> int:
+    """
+    Pure-math safe `-ngl` layer count calculator to prevent BF16 teacher OOMs
+    (e.g. `26B` ~47 GiB on A100-40GB -> 22 layers, `12B` ~22.8 GiB on L4 -> 37 layers).
+    """
+    if gguf_mib + reserve_mib <= gpu_vram_mib:
+        return 99
+    if n_layers <= 0:
+        return 0
+    per_layer_mib = max(1.0, (gguf_mib - tok_embd_mib) / float(n_layers))
+    avail_mib = gpu_vram_mib - reserve_mib - tok_embd_mib
+    if avail_mib <= 0:
+        return 0
+    safe_layers = int(math.floor(avail_mib / per_layer_mib))
+    if safe_layers >= n_layers:
+        return 99
+    return max(0, safe_layers)
+
+
+def compute_safe_ngl(
+    gguf_path: Path,
+    reserve_mib: float = 4500.0,
+    gpu_vram_mib: Optional[float] = None,
+) -> int:
+    """Inspect a GGUF file header and GPU VRAM capacity to return a safe `-ngl` value."""
+    if gpu_vram_mib is None:
+        gpu_vram_mib = query_gpu_total_vram_mib()
+    if gpu_vram_mib is None or gpu_vram_mib <= 0:
+        return 99
+    gguf_mib = gguf_path.stat().st_size / (1024.0 ** 2)
+    if gguf_mib + reserve_mib <= gpu_vram_mib:
+        return 99
+    parsed = parse_gguf_file(gguf_path)
+    tok_info = parsed.tensors.get("token_embd.weight")
+    tok_embd_mib = (tok_info.n_bytes / (1024.0 ** 2)) if tok_info is not None else 0.0
+    n_layers = 0
+    for k, v in parsed.metadata.items():
+        if k.endswith(".block_count") and isinstance(v, (int, float)):
+            n_layers = int(v)
+            break
+    if n_layers <= 0:
+        layer_ids = set()
+        for tname in parsed.tensors:
+            m = re.match(r"blk\.(\d+)\.", tname)
+            if m:
+                layer_ids.add(int(m.group(1)))
+        n_layers = len(layer_ids)
+    return compute_safe_ngl_from_stats(
+        gguf_mib=gguf_mib,
+        n_layers=n_layers,
+        tok_embd_mib=tok_embd_mib,
+        gpu_vram_mib=gpu_vram_mib,
+        reserve_mib=reserve_mib,
+    )
+
+
 def ensure_base_logits_file(
     llama_bin_dir: Path,
     teacher_gguf: Path,
     holdout_file: Path,
     logits_out: Path,
     ctx_size: int = 512,
+    teacher_ngl: Optional[int] = None,
 ) -> Optional[Path]:
     ppl_bin = llama_bin_dir / "llama-perplexity"
     if logits_out.exists() and logits_out.stat().st_size > 0:
         return logits_out
     if not ppl_bin.exists() or not teacher_gguf.exists() or not holdout_file.exists():
         return None
+    if teacher_ngl is None or teacher_ngl < 0:
+        teacher_ngl = compute_safe_ngl(teacher_gguf)
     logits_out.parent.mkdir(parents=True, exist_ok=True)
     cmd = [
         str(ppl_bin),
@@ -402,7 +486,7 @@ def ensure_base_logits_file(
         "-c",
         str(ctx_size),
         "-ngl",
-        "99",
+        str(teacher_ngl),
     ]
     subprocess.run(cmd, check=True)
     return logits_out if logits_out.exists() else None
@@ -547,6 +631,8 @@ def evaluate_single_gguf(
     teacher_logits_file: Optional[Path] = None,
     teacher_gguf: Optional[Path] = None,
     pre_refit_gguf: Optional[Path] = None,
+    teacher_ngl: Optional[int] = None,
+    kld_ref_label: str = "base_bf16",
     ctx_size: int = 16384,
     kld_ctx_size: int = 512,
     vram_cap_mib: float = 7800.0,
@@ -563,6 +649,7 @@ def evaluate_single_gguf(
     struct_audit = audit_gguf_structure(parsed)
     add_bos_token = bool(parsed.metadata.get("tokenizer.ggml.add_bos_token", True))
     pre_bytes = pre_refit_gguf.stat().st_size if (pre_refit_gguf and pre_refit_gguf.exists()) else None
+    resolved_teacher_ngl: Optional[int] = None
 
     report: Dict[str, Any] = {
         "run_name": run_name,
@@ -571,6 +658,8 @@ def evaluate_single_gguf(
         "gguf_bytes": gguf_bytes,
         "gguf_gib": round(gguf_gib, 4),
         "byte_delta_vs_pre_refit": (gguf_bytes - pre_bytes) if pre_bytes is not None else None,
+        "kld_reference_label": kld_ref_label,
+        "teacher_ngl_used": None,
         "chat_template_sha256": gguf_sha,
         "upstream_chat_template_sha256": upstream_sha,
         "chat_template_untampered": (gguf_sha is not None and gguf_sha == upstream_sha) if upstream_sha else None,
@@ -580,9 +669,16 @@ def evaluate_single_gguf(
     }
 
     if base_logits_file is None and teacher_gguf is not None and teacher_gguf.exists():
+        resolved_teacher_ngl = compute_safe_ngl(teacher_gguf) if (teacher_ngl is None or teacher_ngl < 0) else teacher_ngl
+        report["teacher_ngl_used"] = resolved_teacher_ngl
         default_logits = gguf_path.parent / "base_holdout.logits"
         base_logits_file = ensure_base_logits_file(
-            llama_bin_dir, teacher_gguf, holdout_file, default_logits, ctx_size=kld_ctx_size
+            llama_bin_dir,
+            teacher_gguf,
+            holdout_file,
+            default_logits,
+            ctx_size=kld_ctx_size,
+            teacher_ngl=resolved_teacher_ngl,
         )
 
     report.update(
@@ -720,6 +816,7 @@ def evaluate_single_gguf(
 def format_gate_markdown(report: Dict[str, Any], ctx_size: int, vram_cap_mib: float) -> str:
     b_delta = report.get("byte_delta_vs_pre_refit")
     b_delta_str = f"`{b_delta:+d} B`" if isinstance(b_delta, int) else "`N/A`"
+    kld_ref = report.get("kld_reference_label") or "base_bf16"
     return (
         f"### Evaluation Gate Report: `{report['run_name']}`\n\n"
         "| Metric | Value | Gate Target |\n"
@@ -727,7 +824,7 @@ def format_gate_markdown(report: Dict[str, Any], ctx_size: int, vram_cap_mib: fl
         f"| GGUF Size | `{report['gguf_gib']:.3f} GiB` (`{report['gguf_bytes']:,} B`) | `<= 6.75 GiB` |\n"
         f"| Stage 4 Byte Delta | {b_delta_str} | `0 B` |\n"
         f"| Tied Embeddings & MM Leak | `tied={report['tied_word_embeddings']}`, `mm_leak={report['multimodal_leak_count']}` | `True`, `0` |\n"
-        f"| Untouched Holdout Mean KLD | `{report.get('mean_kld', 'N/A')}` (`PPL={report.get('holdout_ppl', 'N/A')}`) | `<= 0.045 (BF16)` / `-5%+ (C4 vs C3)` |\n"
+        f"| Untouched Holdout Mean KLD (vs `{kld_ref}`) | `{report.get('mean_kld', 'N/A')}` (`PPL={report.get('holdout_ppl', 'N/A')}`) | `<= 0.045 (BF16)` / `-5%+ (C4 vs C3)` |\n"
         f"| Compliance Refusal Rate (20p) | `{report.get('refusal_rate', 'N/A')}` | `<= 0.05` |\n"
         f"| Gemma 4 `<channel\\|>`+`<turn\\|>` Closure | `{report.get('gemma4_closure_rate', 'N/A')}` | `>= 0.95` |\n"
         f"| Gemma 4 `<\\|tool_call>` Syntax Rate | `{report.get('gemma4_tool_call_rate', 'N/A')}` | `> C1` |\n"
@@ -775,6 +872,11 @@ def run_self_test() -> None:
     assert parsed_kld["median_kld"] == 0.01425
     assert parsed_kld["p99_kld"] == 0.4123
 
+    assert compute_safe_ngl_from_stats(48100, 30, 1408, 40960) == 22
+    assert compute_safe_ngl_from_stats(48100, 30, 1408, 81920) == 99
+    assert compute_safe_ngl_from_stats(23350, 48, 1920, 23034) == 37
+    assert compute_safe_ngl_from_stats(23350, 48, 1920, 40960) == 99
+
     with tempfile.TemporaryDirectory() as tmpdir:
         gp = Path(tmpdir) / "unit.gguf"
         _build_synthetic_gguf_v3(gp, [("token_embd.weight", (64, 16), GGML_TYPE_F32, b"\x00" * (64 * 16 * 4))])
@@ -785,8 +887,10 @@ def run_self_test() -> None:
             llama_bin_dir=Path(tmpdir) / "no_bins",
             holdout_file=Path(tmpdir) / "no_holdout.txt",
             pre_refit_gguf=gp,
+            kld_ref_label="abliterated_bf16_teacher",
         )
         assert rep["byte_delta_vs_pre_refit"] == 0
+        assert rep["kld_reference_label"] == "abliterated_bf16_teacher"
         assert rep["tied_word_embeddings"] is True and rep["multimodal_leak_count"] == 0
 
     print(
@@ -814,6 +918,9 @@ def main() -> None:
     parser.add_argument("--llama-bin-dir", type=Path, default=Path("llama.cpp/build/bin"))
     parser.add_argument("--holdout-file", type=Path, default=Path("data/eval_holdout_4pillar_gemma4.txt"))
     parser.add_argument("--base-logits-file", type=Path, default=None, help="Optional BF16 base logits dump for KLD")
+    parser.add_argument("--teacher-ngl", type=int, default=-1, help="Override GPU layers for BF16 teacher (-1 = auto from VRAM)")
+    parser.add_argument("--kld-ref-label", type=str, default="base_bf16", help="Label for KLD reference teacher in JSON/MD report")
+    parser.add_argument("--print-safe-ngl", type=Path, default=None, help="Print safe integer -ngl for the given GGUF path and exit")
     parser.add_argument("--ctx-size", type=int, default=16384, help="Target context size for VRAM cap verification")
     parser.add_argument("--kld-ctx-size", type=int, default=512, help="Context chunk size for llama-perplexity KLD")
     parser.add_argument("--vram-cap-mib", type=float, default=7800.0, help="Hard peak VRAM limit in MiB")
@@ -823,6 +930,11 @@ def main() -> None:
 
     if args.self_test:
         run_self_test()
+        return
+    if args.print_safe_ngl is not None:
+        if not args.print_safe_ngl.exists():
+            parser.error(f"GGUF not found for --print-safe-ngl: {args.print_safe_ngl}")
+        print(compute_safe_ngl(args.print_safe_ngl))
         return
     if not args.gguf or not args.gguf.exists():
         parser.error("Provide an existing --gguf path or --self-test.")
@@ -836,6 +948,8 @@ def main() -> None:
         base_logits_file=args.base_logits_file,
         teacher_gguf=args.teacher_gguf,
         pre_refit_gguf=args.pre_refit_gguf,
+        teacher_ngl=(args.teacher_ngl if args.teacher_ngl >= 0 else None),
+        kld_ref_label=args.kld_ref_label,
         ctx_size=args.ctx_size,
         kld_ctx_size=args.kld_ctx_size,
         vram_cap_mib=args.vram_cap_mib,

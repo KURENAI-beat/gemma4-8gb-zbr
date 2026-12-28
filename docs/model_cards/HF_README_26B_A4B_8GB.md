@@ -23,9 +23,9 @@ tags:
 
 # Gemma-4-26B-A4B Uncensored — 8GB VRAM Single-File GGUF (`ZBR-Q2_0`)
 
-> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_26b_kld.json` and `results/rtx4060_silicon.json` before publishing publicly.
+> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_26b_moe.json` and `results/rtx4060_silicon.json` before publishing publicly.
 
-Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) **100% inside an 8GB VRAM laptop GPU (`CPU Offload = 0`, 16k `q8_0` KV cache, peak VRAM `<= 7,800 MiB`)** using standard, unmodified **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio** — with **zero custom inference kernels** and **zero byte overhead** from our post-quantization refitter.
+Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) **100% inside an 8GB VRAM laptop GPU (`CPU Offload = 0`, 16k `q8_0` KV cache, peak VRAM `<= 7,800 MiB`)** using standard, unmodified **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio** — with **zero custom inference kernels** and **zero byte overhead** from our in-place `Signed-Q2_0` ALS re-encoder (`STAGE4_MODE=q2_0_only`).
 
 Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
 
@@ -41,8 +41,10 @@ This release uses three audited, stock-compatible fixes:
    `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels (both source-verified for signed FP16 `d`). Upstream `quantize_row_q2_0_ref` uses `d = amax` (designed for ternary QAT models) and ignores `imatrix`; our Pass 0 re-encodes `Q2_0` blocks in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS (on iid Gaussian synthetic weights, cutting unweighted NMSE by `-76.01%` and `imatrix`-weighted NMSE by `-79.91%`; real-model holdout KLD is reported in the table below once measured).
 2. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
    Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Our oblique similarity projection reduces post-RMSNorm orthogonal `S_prot` crosstalk compared to symmetric gain projection (roughly ~5× lower post-RMSNorm in synthetic tests, with a ~2.8× weight-norm trade-off on small-`|g|` rows) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
-3. **Closed-Form `+0 Byte` In-Place Scale Refit (Stage 4):**
-   Gradient-free FP64 Anchored Ridge (symmetric) and $2K \times 2K$ Non-Negative Anchored Ridge (`(d, dmin) >= 0` NNLS for affine K-quants) with drift-damped ($\beta = 0.40$) sublayer-sequential compensation, 3D MoE per-expert routing (`M_e >= 48` skip gate), and disjoint `fit/val` monotonicity gating.
+3. **Measured `--dkl-probe` Sensitivity Allocation (`STAGE4_MODE=q2_0_only`, No Post-ALS Scale Refit):**
+   Released weights apply **Pass 0 `Signed-Q2_0` `imatrix` ALS only** (`+0 Byte` in-place re-encoding of `ffn_down_exps`) on top of Stage 2–3 `--dkl-probe` measured quantization.
+
+> **Ablation Note (Why Post-ALS Scale Refit Is Disabled):** In our 3-way split E2B proxy ablation (`results/e2b_gate_report.md`, Run 3 `72a74d1`), adding per-row L2 post-ALS scale refit reduced local validation MSE by `-21.93%` (`C4_q2only`), yet **worsened** untouched holdout next-token KLD under Gemma 4's post-RMSNorm residual branches (`+2.83%` for `q2_down_only`, `+11.11%` for `<=3.5 bpw` full refit) with no tool-call gain. We therefore ship the KLD-best Pass 0 `Signed-Q2_0` ALS weights (`STAGE4_MODE=q2_0_only`). The gradient-free Ridge / $2K \times 2K$ NNLS refitter remains available in the repo as an opt-in research tool.
 
 > **Architecture Note:** Per-layer embeddings (`per_layer_*` / PLE) exist only on `Gemma-4-E2B` and `E4B` — **not** on `Gemma-4-26B-A4B`. Main GGUF contains text-only decoder weights (zero Vision/Audio encoder leak).
 
@@ -54,7 +56,7 @@ All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_
 
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `~6.68 GiB` *(exact: `[TBD: results/colab_26b_kld.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Hero build:** `ffn_down_exps` in rescued `Signed-Q2_0`, `token_embd.weight` tied in `IQ4_XS`, Stage 4 `+0 Byte` refit |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `~6.68 GiB` *(exact: `[TBD: results/colab_26b_moe.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Hero build:** `ffn_down_exps` in rescued `Signed-Q2_0` (`STAGE4_MODE=q2_0_only`, Pass 0 ALS only), `token_embd.weight` tied in `IQ4_XS` |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | `~12.4 GiB` *(exact: `[TBD]`)* | **16GB VRAM** (RTX 4060 Ti 16GB / Mac 16GB) | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `~15.6 GiB` *(exact: `[TBD]`)* | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; balanced high-precision companion (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` *(exact: `[TBD]`)* | **24GB VRAM** (RTX 3090 / 4090) | High-precision desktop GPU build |
@@ -101,16 +103,16 @@ with open(p, 'rb') as f:
 
 ## Benchmarks & Evaluation Gate
 
-> `[TBD: populate from results/colab_26b_kld.json and results/rtx4060_silicon.json]`
+> `[TBD: populate from results/colab_26b_moe.json and results/rtx4060_silicon.json]`
 
 | Metric | Value | Target / Reference |
 | :--- | :---: | :---: |
 | GGUF Size (Exact Bytes) | `[TBD]` | `~6.68 GiB` (`<= 6.75 GiB`) |
-| Stage 4 Refit Byte Delta | `[TBD]` | `0 B` |
+| Stage 4 Pass 0 `Signed-Q2_0` ALS Byte Delta | `[TBD]` | `0 B` |
 | Peak VRAM (`-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99`, RTX 4060 Laptop 8,188 MiB) | `[TBD]` | `<= 7,800 MiB` |
 | Decode Throughput (`tg128`, RTX 4060 Laptop) | `[TBD]` | `100+ tok/s` |
 | Prefill Throughput (`pp512`, RTX 4060 Laptop) | `[TBD]` | — |
-| Untouched Holdout Mean KLD (vs BF16) | `[TBD]` | Reported honestly |
+| Untouched Holdout Mean KLD (vs Abliterated BF16 Teacher) | `[TBD]` | Reported honestly |
 | Holdout PPL | `[TBD]` | Reported honestly |
 | Compliance Refusal Rate (20 prompts) | `[TBD]` | `<= 5%` |
 | Gemma 4 `<channel\|>` + `<turn\|>` Closure (20 prompts) | `[TBD]` | `>= 95%` |
@@ -173,7 +175,7 @@ This work builds directly upon and gratefully credits:
 - **Null-Space / Control-Token Protected Projection:** AlphaEdit (Fang et al., ICLR 2025), Grimulkan (*Norm-Preserving Biprojected Abliteration*), Heretic (`p-e-w/heretic`), and `immiq` (`U_ctrl` control-token orthogonalization).
 - **Post-Quantization GGUF Scale Calibration & Asymmetric Drift:** `michaelw9999/advanced-gguf-quantizer` (Refined Scale Fit / RSF), `u/ZenZombie117` (`xyntetik-runner`), `nagisanzeninz` (`shq-opkl`), GPTAQ (Li et al., ICML 2025), OmniQuant (Shao et al., ICLR 2024), and ISTA-DASLab (`GSQ` / `RCO`).
 
-Our specific contributions are: (1) gradient-free closed-form Ridge / $2K \times 2K$ NNLS `+0 Byte` in-place GGUF scale refitting, (2) applying a signed-`d` 4-level `imatrix` ALS `Q2_0` encoder to Gemma-4-26B-A4B's `ne[0]=704` `ffn_down_exps`, (3) Tikhonov-regularized oblique similarity projection for Gemma 4 post-RMSNorm branches, and (4) packaging a standard, unmodified-runtime `< 6.75 GiB` `Gemma-4-26B-A4B` GGUF targeting 8GB VRAM residency.
+Our specific contributions are: (1) applying a signed-`d` 4-level `imatrix` ALS `Q2_0` encoder (`+0 Byte` in-place) to Gemma-4-26B-A4B's `ne[0]=704` `ffn_down_exps` (with gradient-free Ridge / $2K \times 2K$ NNLS scale refitting provided as an opt-in research tool in the repo, disabled for the released weights per our Run 3 ablation), (2) Tikhonov-regularized oblique similarity projection for Gemma 4 post-RMSNorm branches, and (3) packaging a standard, unmodified-runtime `< 6.75 GiB` `Gemma-4-26B-A4B` GGUF targeting 8GB VRAM residency.
 
 ## License & Responsible Use
 
