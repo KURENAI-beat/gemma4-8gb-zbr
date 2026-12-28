@@ -21,12 +21,15 @@ case "${TARGET}" in
     HF_MODEL="unsloth/gemma-4-E2B-it-qat-q4_0-unquantized"
     OUT_STEM="Gemma-4-E2B-Uncensored-ZBR"
     QUANT_ARGS=(--target-bpw 2.60 --target-scoring measured --token-embedding-type q4_k)
+    DEFAULT_STAGE4_MODE="q2_0_only"
     ;;
   12b_qat)
     HF_MODEL="google/gemma-4-12B-it-qat-q4_0-unquantized"
     OUT_STEM="Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M"
     # ~6.48 GiB single-file GGUF (16k q8_0 KV = 306 MiB -> ~7,460 MiB peak VRAM <= 7,800 MiB)
     QUANT_ARGS=(--target-size 6630M --target-scoring measured --token-embedding-type q6_k)
+    # No Q2_0 tensors on 12B-QAT; Run 3 (72a74d1) retired post-ALS scale refit on KLD.
+    DEFAULT_STAGE4_MODE="none"
     ;;
   26b_moe)
     HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
@@ -45,12 +48,16 @@ case "${TARGET}" in
       --target-size 6840M
       --target-scoring measured
     )
+    # Run 3 (72a74d1) locked Pass 0 Signed-Q2_0 imatrix ALS only (no post-ALS scale refit).
+    DEFAULT_STAGE4_MODE="q2_0_only"
     ;;
   *)
     echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe)" >&2
     exit 1
     ;;
 esac
+
+STAGE4_MODE="${STAGE4_MODE:-${DEFAULT_STAGE4_MODE}}"
 
 echo "=== [Stage 0] Building 3-Way Jaccard-Deduplicated Gemma 4 4-Pillar Corpora ==="
 python3 scripts/build_4pillar_corpus.py \
@@ -62,15 +69,17 @@ python3 scripts/build_4pillar_corpus.py \
   --allow-cycle
 
 echo "=== [Stage 1] Oblique Post-RMSNorm & Boundary-Protected BF16 Abliteration ==="
+DUMP_ACTS_ARGS=()
+if [[ "${STAGE4_MODE}" != "none" && "${STAGE4_MODE}" != "q2_0_only" ]]; then
+  DUMP_ACTS_ARGS=(--calib-file data/calibration_4pillar_gemma4.txt --dump-max-tokens 4096 --dump-activations "${WORKDIR}/stage1_acts.npz")
+fi
 python3 scripts/protected_abliterate.py \
   --model-id "${HF_MODEL}" \
   --template gemma4 \
   --ablate-scope auto \
   --post-norm-mode oblique \
-  --calib-file data/calibration_4pillar_gemma4.txt \
-  --dump-max-tokens 4096 \
   --out-dir "${WORKDIR}/abliterated_bf16" \
-  --dump-activations "${WORKDIR}/stage1_acts.npz"
+  "${DUMP_ACTS_ARGS[@]}"
 
 echo "=== [Stage 1.5] Converting Text-Only BF16 Decoder to GGUF (Excluding Vision/Audio Encoders) ==="
 python3 "${LLAMA_DIR}/convert_hf_to_gguf.py" \
@@ -100,23 +109,26 @@ echo "=== [Stage 3] Non-Uniform Sensitivity Quantization ==="
 
 cp "${WORKDIR}/${OUT_STEM}.gguf" "${WORKDIR}/${OUT_STEM}-pre-refit.gguf"
 
-echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Scale Refit (STAGE4_MODE=${STAGE4_MODE:-mlp_sequential}) ==="
+echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Scale Refit (STAGE4_MODE=${STAGE4_MODE}) ==="
 GGML_LIB_ARGS=()
 GGML_CPU_SO="$(find "${LLAMA_DIR}/build" -name 'libggml-cpu.so*' -o -name 'libggml-cpu.dylib*' 2>/dev/null | head -n 1 || true)"
 if [[ -n "${GGML_CPU_SO}" ]]; then
   GGML_LIB_ARGS=(--ggml-lib "${GGML_CPU_SO}")
 fi
 
-STAGE4_MODE="${STAGE4_MODE:-mlp_sequential}"
 if [[ "${STAGE4_MODE}" == "none" ]]; then
   echo "[SKIP] STAGE4_MODE=none — keeping Stage 3 quantized GGUF untouched."
 else
+  ACT_ARGS=()
+  if [[ -f "${WORKDIR}/stage1_acts.npz" ]]; then
+    ACT_ARGS=(--activations "${WORKDIR}/stage1_acts.npz")
+  fi
   python3 scripts/refit_gguf_scales.py \
     --verify-c-parity \
     --quant-gguf "${WORKDIR}/${OUT_STEM}.gguf" \
     --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
     --imatrix "${WORKDIR}/abliterated.imatrix" \
-    --activations "${WORKDIR}/stage1_acts.npz" \
+    "${ACT_ARGS[@]}" \
     --reencode-q2-0 \
     --mode "${STAGE4_MODE}" \
     --seq-damping 0.40 \
