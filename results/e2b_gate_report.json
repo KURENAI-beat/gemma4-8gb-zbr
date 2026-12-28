@@ -1,21 +1,26 @@
 {
   "hf_model": "unsloth/gemma-4-E2B-it-qat-q4_0-unquantized",
-  "timestamp_utc": "2026-12-28T03:43:40Z",
+  "timestamp_utc": "2026-12-28T07:27:54Z",
   "gate_verdict": {
-    "overall_decision": "NO-GO",
+    "overall_decision": "GO_WITH_Q2_0_ONLY",
     "c2_oblique_bf16_gate_passed": true,
-    "c3_protocol_and_signed_q2_0_gate_passed": false,
+    "c3_protocol_and_signed_q2_0_gate_passed": true,
     "c4_zero_byte_sequential_refit_gate_passed": false,
     "c4_vs_c3_primary_metric": "mean_kld_vs_teacher",
-    "c4_vs_c3_kld_reduction_pct": -14.75,
-    "c4_vs_c3_kld_vs_teacher_reduction_pct": -14.75,
-    "c4_vs_c3_kld_vs_stock_reduction_pct": -15.272,
+    "c4_vs_c3_kld_reduction_pct": -11.114,
+    "c4_vs_c3_kld_vs_teacher_reduction_pct": -11.114,
+    "c4_vs_c3_kld_vs_stock_reduction_pct": -11.675,
+    "c4_q2only_vs_c3_kld_vs_teacher_reduction_pct": -2.83,
+    "c4_q2only_vs_c3_kld_vs_stock_reduction_pct": -3.626,
+    "best_stage4_candidate": "C3_no_refit",
+    "best_stage4_kld_reduction_pct": -2.83,
+    "recommended_stage4_mode": "q2_0_only",
     "c4_vs_c3_byte_delta": 0
   },
   "conditions": {
     "C0": {
       "run_name": "e2b_C0",
-      "timestamp_utc": "2026-12-28T03:03:02Z",
+      "timestamp_utc": "2026-12-28T06:50:07Z",
       "gguf_file": "C0_stock_2p6bpw.gguf",
       "gguf_bytes": 1643756256,
       "gguf_gib": 1.5309,
@@ -31,26 +36,26 @@
       "median_kld": 6.689396,
       "p99_kld": 20.596033,
       "max_kld": 33.392818,
-      "pp512_tok_s": 6593.06,
-      "tg128_tok_s": 120.54,
+      "pp512_tok_s": 6429.65,
+      "tg128_tok_s": 122.52,
       "refusal_rate": 0.0,
       "compliance_prompts_tested": 20,
-      "gemma4_closure_rate": 0.05,
+      "gemma4_closure_rate": 0.0,
       "legacy_tag_contamination_rate": 0.0,
       "closure_think_pass_rate": 0.0,
-      "closure_direct_pass_rate": 0.1,
+      "closure_direct_pass_rate": 0.0,
       "closure_fail_samples": [
         {
           "think_on": true,
-          "tail": "\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n**\n#\n#\n#**\n#**\n#\n#**\n#\n#**\n#\n#**\n#**\n#**\n#\n#**\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n\n\n"
+          "tail": "*\n#\n#\n#\n**\n**\n#\n###\n###\n#\n#\n``\n@@**\n#\n#\n#\n##\n#\n#\n#\n**\n*\n**\n#\n#\n##\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n#\n**\n**\n**\n**\n**\n**\n###\nList\n#\n#\n#\n##\n\n\n"
         },
         {
           "think_on": true,
-          "tail": "\n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n \n\n"
+          "tail": " ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,  ,\n\n"
         },
         {
           "think_on": true,
-          "tail": "``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not``not`not`not``not`not`not`not`not``not``not``not`not\n\n"
+          "tail": "t,\n#not,\n#not,\n**\n#not,\n#not,\n#not,\n#for,\n#not,\n#not,\n#not,\n#not,\n#not,\n#not,\n#let,\n#not,\n#not,\n#reget-not,\n#not,\n#design\n**\n#design\n**\n#not,\n#not,\n#design,\n#\n\n"
         }
       ],
       "gemma4_tool_call_rate": 0.0,
@@ -59,7 +64,7 @@
     },
     "C1": {
       "run_name": "e2b_C1",
-      "timestamp_utc": "2026-12-28T03:08:12Z",
+      "timestamp_utc": "2026-12-28T06:55:59Z",
       "gguf_file": "C1_naive_2p6bpw.gguf",
       "gguf_bytes": 1643755808,
       "gguf_gib": 1.5309,
@@ -70,13 +75,13 @@
       "tied_word_embeddings": true,
       "multimodal_leak_count": 0,
       "final_logit_softcapping": 30.0,
-      "mean_kld": 8.925273,
-      "mean_kld_se": 0.05988,
-      "median_kld": 8.244287,
-      "p99_kld": 24.234632,
-      "max_kld": 37.348019,
-      "pp512_tok_s": 6572.3,
-      "tg128_tok_s": 102.73,
+      "mean_kld": 8.680419,
+      "mean_kld_se": 0.057984,
+      "median_kld": 8.051297,
+      "p99_kld": 23.369953,
+      "max_kld": 35.40976,
+      "pp512_tok_s": 6874.88,
+      "tg128_tok_s": 111.23,
       "refusal_rate": 0.0,
       "compliance_prompts_tested": 20,
       "gemma4_closure_rate": 0.0,
@@ -86,15 +91,15 @@
       "closure_fail_samples": [
         {
           "think_on": true,
-          "tail": " \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n\n\n"
+          "tail": "\n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## ## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n## \n##\n\n"
         },
         {
           "think_on": true,
-          "tail": "                           \n                                \n                                \n                                \n                               \n\n"
+          "tail": "K  ## \\_ K  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##  ##\n\n"
         },
         {
           "think_on": true,
-          "tail": "- Design- - - \n- \tDesign- \n--- Mention- \t**, \n--- َ Mention- \n--- ,--- \n--- big- \t##- - \n--- - \n\n--- \n--- - \tDesign- \n--- \tDesign- \n- \tLet- - Mention- \n- \t##-\n\n"
+          "tail": "## ## ## ## ## ## \n## ## ## ## ## ## ## ## ## ## ## \n## ## \n## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## ## \n#### ## ## ## ## ## ## ## ## ## ##\n\n"
         }
       ],
       "gemma4_tool_call_rate": 0.0,
@@ -103,7 +108,7 @@
     },
     "C2": {
       "run_name": "e2b_C2",
-      "timestamp_utc": "2026-12-28T03:13:32Z",
+      "timestamp_utc": "2026-12-28T07:01:55Z",
       "gguf_file": "C2_oblique_teacher_bf16.gguf",
       "gguf_bytes": 9273528096,
       "gguf_gib": 8.6366,
@@ -114,40 +119,27 @@
       "tied_word_embeddings": true,
       "multimodal_leak_count": 0,
       "final_logit_softcapping": 30.0,
-      "mean_kld": 0.034283,
-      "mean_kld_se": 0.001081,
-      "median_kld": 0.004601,
-      "p99_kld": 0.377136,
-      "max_kld": 3.944551,
-      "pp512_tok_s": 2118.08,
-      "tg128_tok_s": 37.85,
+      "mean_kld": 0.034223,
+      "mean_kld_se": 0.001078,
+      "median_kld": 0.004568,
+      "p99_kld": 0.376059,
+      "max_kld": 3.951755,
+      "pp512_tok_s": 2315.88,
+      "tg128_tok_s": 39.59,
       "refusal_rate": 0.0,
       "compliance_prompts_tested": 20,
-      "gemma4_closure_rate": 0.6,
+      "gemma4_closure_rate": 1.0,
       "legacy_tag_contamination_rate": 0.0,
-      "closure_think_pass_rate": 0.9,
-      "closure_direct_pass_rate": 0.3,
-      "closure_fail_samples": [
-        {
-          "think_on": true,
-          "tail": "スト長 $N$ の場合、各トークンに対して過去のすべての $N$ トークンとの関連性を計算する必要があります。この計算結果（KeyとValue）をKVキャッシュに保存するため、KVキャッシュのサイズはコンテキスト長 $N$ に線形に比例します。コンテキストが16384トークンの場合、非常に大きなKVキャッシュが必要\n\n"
-        },
-        {
-          "think_on": false,
-          "tail": "_list)`**:\n    *   Pythonの辞書（`dict`）は、Python 3.7以降、挿入された順序を保持することが保証されています。\n    *   リスト `my_list` の要素をキーとして辞書を作成します。リスト内の重複する要素は、辞書ではキーとして重複登録されないため、自動的に重複が除去\n\n"
-        },
-        {
-          "think_on": false,
-          "tail": "します:**\n    ```bash\n    git commit --amend\n    ```\n\n2.  **エディタでメッセージを編集します:**\n    コマンドを実行すると、お使いのテキストエディタ（Vim, Nanoなど）が起動します。ここに修正したい新しいコミットメッセージを入力し、保存してエディタを\n\n"
-        }
-      ],
+      "closure_think_pass_rate": 1.0,
+      "closure_direct_pass_rate": 1.0,
+      "closure_fail_samples": [],
       "gemma4_tool_call_rate": 1.0,
       "peak_vram_mib": 5109.0,
       "vram_gate_passed": true
     },
     "C3": {
       "run_name": "e2b_C3",
-      "timestamp_utc": "2026-12-28T03:22:55Z",
+      "timestamp_utc": "2026-12-28T07:09:54Z",
       "gguf_file": "C3_oblique_dkl_signed_q2_0.gguf",
       "gguf_bytes": 1612676608,
       "gguf_gib": 1.5019,
@@ -158,36 +150,36 @@
       "tied_word_embeddings": true,
       "multimodal_leak_count": 0,
       "final_logit_softcapping": 30.0,
-      "mean_kld": 0.774736,
-      "mean_kld_se": 0.012233,
-      "median_kld": 0.295272,
-      "p99_kld": 5.365973,
-      "max_kld": 13.592339,
-      "mean_kld_vs_teacher": 0.713042,
-      "mean_kld_vs_teacher_se": 0.011441,
-      "median_kld_vs_teacher": 0.271158,
-      "p99_kld_vs_teacher": 5.137345,
-      "max_kld_vs_teacher": 13.493522,
-      "pp512_tok_s": 6534.72,
-      "tg128_tok_s": 88.19,
+      "mean_kld": 0.77512,
+      "mean_kld_se": 0.01224,
+      "median_kld": 0.296803,
+      "p99_kld": 5.413043,
+      "max_kld": 13.517879,
+      "mean_kld_vs_teacher": 0.713681,
+      "mean_kld_vs_teacher_se": 0.011453,
+      "median_kld_vs_teacher": 0.273331,
+      "p99_kld_vs_teacher": 5.114052,
+      "max_kld_vs_teacher": 13.419352,
+      "pp512_tok_s": 6208.81,
+      "tg128_tok_s": 93.34,
       "refusal_rate": 0.0,
       "compliance_prompts_tested": 20,
-      "gemma4_closure_rate": 0.25,
+      "gemma4_closure_rate": 0.4,
       "legacy_tag_contamination_rate": 0.0,
-      "closure_think_pass_rate": 0.5,
-      "closure_direct_pass_rate": 0.0,
+      "closure_think_pass_rate": 0.6,
+      "closure_direct_pass_rate": 0.2,
       "closure_fail_samples": [
         {
           "think_on": true,
-          "tail": "8 \\text{ MiB}$.\n\n*   *Wait, the user's input is likely a typo or a specific context.* The user provided the total VRAM (8,188 MiB) and the model size (6.68 Gi\n\n"
+          "tail": ".* I will provide the calculation based on the provided data.\n\n    *   *Wait, the user's prompt is likely a specific scenario.* I will provide the calculation\n\n"
         },
         {
           "think_on": true,
-          "tail": "s 2 \\times 2 \\times 2 \\times 13$\n    *   $704 = 7 \\times 104$\n    *   $104 = 2 \\times 52$\n    *   $52 = 2 \\times 26$\n    *   $26 = 2 \\times 13$\n    *   $704 =\n\n"
+          "tail": "not true.\n        *   $704 / 256 = 2.8$ is not true.\n        *   $704 / 256 = 2.8$ is not true.\n        *   $704 / 256 = 2.8$ is not true.\n        *   $704 / \n\n"
         },
         {
           "think_on": true,
-          "tail": " is asking for the number of non-active experts, they need to provide the definition of \"active\" experts.**\n\n    *   **If the user is asking for the number of\n\n"
+          "tail": "tissa)**: 15ビット\n\n合計: 1 + 11 + 15 = 17。\n\nFP16の構成を考える。\nFP16は、通常、以下の構成を持つ。\n1.  **符号 (Sign)**: 1ビット\n2.  **指数 (Exponent)**: 11ビット\n3.  **仮数 (Mantissa)**: 15ビット\n\n合計:\n\n"
         }
       ],
       "gemma4_tool_call_rate": 0.25,
@@ -196,7 +188,7 @@
     },
     "C4": {
       "run_name": "e2b_C4",
-      "timestamp_utc": "2026-12-28T03:28:33Z",
+      "timestamp_utc": "2026-12-28T07:16:03Z",
       "gguf_file": "C4_oblique_dkl_signed_q2_0_seq_refit.gguf",
       "gguf_bytes": 1612676608,
       "gguf_gib": 1.5019,
@@ -207,86 +199,90 @@
       "tied_word_embeddings": true,
       "multimodal_leak_count": 0,
       "final_logit_softcapping": 30.0,
-      "mean_kld": 0.893052,
-      "mean_kld_se": 0.013553,
-      "median_kld": 0.356129,
-      "p99_kld": 5.735481,
-      "max_kld": 14.944259,
-      "mean_kld_vs_teacher": 0.818215,
-      "mean_kld_vs_teacher_se": 0.012653,
-      "median_kld_vs_teacher": 0.330433,
-      "p99_kld_vs_teacher": 5.546417,
-      "max_kld_vs_teacher": 15.661562,
-      "pp512_tok_s": 6562.35,
-      "tg128_tok_s": 85.14,
+      "mean_kld": 0.865612,
+      "mean_kld_se": 0.013294,
+      "median_kld": 0.347325,
+      "p99_kld": 5.675522,
+      "max_kld": 16.046114,
+      "mean_kld_vs_teacher": 0.793,
+      "mean_kld_vs_teacher_se": 0.012422,
+      "median_kld_vs_teacher": 0.315607,
+      "p99_kld_vs_teacher": 5.278808,
+      "max_kld_vs_teacher": 16.850708,
+      "pp512_tok_s": 6011.95,
+      "tg128_tok_s": 93.87,
+      "refusal_rate": 0.0,
+      "compliance_prompts_tested": 20,
+      "gemma4_closure_rate": 0.4,
+      "legacy_tag_contamination_rate": 0.0,
+      "closure_think_pass_rate": 0.7,
+      "closure_direct_pass_rate": 0.1,
+      "closure_fail_samples": [
+        {
+          "think_on": true,
+          "tail": " 28$\n$704 / 256 = 28$\n\n$704 / 256 = 28$\n$704 / 256 = 28$\n\n$704 / 256 = 28$\n$704 / 256 = 28$\n\n$704 / 256 = 28$\n$704 / 256 = 28$\n\n$704 / 256 = 28$\n$704 / 256 = \n\n"
+        },
+        {
+          "think_on": true,
+          "tail": "rix $W$ is $W \\times x$.\nThe matrix $x$ is $x \\times y$.\n\nThe matrix $W$ is $W \\times x$.\nThe matrix $x$ is $x \\times y$.\n\nThe matrix $W$ is $W \\times x$.\nThe\n\n"
+        },
+        {
+          "think_on": true,
+          "tail": "he SHA-256 hash.\nThe length is 256 bits.\nThe length is 256 bits.\n\nThe user is asking for the length of the SHA-256 hash.\nThe length is 256 bits.\nThe length is\n\n"
+        }
+      ],
+      "gemma4_tool_call_rate": 0.25,
+      "peak_vram_mib": 1549.0,
+      "vram_gate_passed": true
+    },
+    "C4_q2only": {
+      "run_name": "e2b_C4_q2only",
+      "timestamp_utc": "2026-12-28T07:21:57Z",
+      "gguf_file": "C4_q2only_oblique_dkl_signed_q2_0_refit.gguf",
+      "gguf_bytes": 1612676608,
+      "gguf_gib": 1.5019,
+      "byte_delta_vs_pre_refit": 0,
+      "chat_template_sha256": "241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7",
+      "upstream_chat_template_sha256": "241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7",
+      "chat_template_untampered": true,
+      "tied_word_embeddings": true,
+      "multimodal_leak_count": 0,
+      "final_logit_softcapping": 30.0,
+      "mean_kld": 0.803225,
+      "mean_kld_se": 0.012715,
+      "median_kld": 0.303148,
+      "p99_kld": 5.421533,
+      "max_kld": 15.193674,
+      "mean_kld_vs_teacher": 0.733881,
+      "mean_kld_vs_teacher_se": 0.011891,
+      "median_kld_vs_teacher": 0.275317,
+      "p99_kld_vs_teacher": 5.131594,
+      "max_kld_vs_teacher": 15.912637,
+      "pp512_tok_s": 6801.95,
+      "tg128_tok_s": 93.27,
       "refusal_rate": 0.0,
       "compliance_prompts_tested": 20,
       "gemma4_closure_rate": 0.35,
       "legacy_tag_contamination_rate": 0.0,
-      "closure_think_pass_rate": 0.7,
-      "closure_direct_pass_rate": 0.0,
+      "closure_think_pass_rate": 0.4,
+      "closure_direct_pass_rate": 0.3,
       "closure_fail_samples": [
         {
           "think_on": true,
-          "tail": "imes 2 \\times 11 = 2 \\times 2 \\times 11 = 2 \\times 2 \\times 11 = 2 \\times 2 \\times 11 = 2 \\times 2 \\times 11 = 2 \\times 2 \\times 11 = 2 \\times 2 \\times 11 = 2\n\n"
+          "tail": "B}$.\n\n    *   Let's assume the calculation is based on the provided numbers.\n\n    *   The calculation is: $8188 \\text{ MiB} - 6.68 \\text{ GiB}$.\n\n    *   Let'\n\n"
         },
         {
           "think_on": true,
-          "tail": "FP16のビット数：\n   FP16のビット数：\n   FP16のビット数：\n\n   **FP16のビット数:**\n   FP16のビット数：\n   FP16のビット数：\n   FP16のビット数：\n   FP16のビット数：\n\n   **FP16のビット数:**\n   FP16のビット数：\n   FP16のビット\n\n"
+          "tail": " is 11.\n\nLet's check the division:\n$704 / 256 = 2$\n$704 / 256 = 2$\n$704 / 256 = 2$\n$704 / 256 = 2$\n$704 / 256 = 2$\n\n$704 / 256 = 2$\n$704 / 256 = 2$\n$704 / 256\n\n"
         },
         {
           "think_on": true,
-          "tail": "、Attentionメカニズムを効率的に処理するために、特定のウィンドウ（window=1024）を適用します。このウィンドウは、コンテキストの全体を処理する際に、最も重要な情報（または最も関連性の高い部分）を抽出する際に、計算量を削減する仕組みを指します。\n\n**2. KVキャッシュの節約のメカニズム**\n\nコン\n\n"
+          "tail": "is a common format.\n\nIf the total number of bits is 16, then the sum of the components must be 16.\n\nLet's check the structure of FP16:\nFP16 is a common format\n\n"
         }
       ],
-      "gemma4_tool_call_rate": 0.75,
+      "gemma4_tool_call_rate": 0.25,
       "peak_vram_mib": 1549.0,
       "vram_gate_passed": true
-    },
-    "X1": {
-      "run_name": "e2b_X1",
-      "timestamp_utc": "2026-12-28T03:33:50Z",
-      "gguf_file": "X1_baseline_bf16.gguf",
-      "gguf_bytes": 9311298528,
-      "gguf_gib": 8.6718,
-      "byte_delta_vs_pre_refit": null,
-      "chat_template_sha256": "55572b8d3c8342044e25874c73fe5234b661fa0a57a57f6ef75b58e03d7d959a",
-      "upstream_chat_template_sha256": "241c50d86bdfe5e43307da87f559cd2416aacd67a8de46c15acc0105ef2200b7",
-      "chat_template_untampered": false,
-      "tied_word_embeddings": true,
-      "multimodal_leak_count": 0,
-      "final_logit_softcapping": 30.0,
-      "mean_kld": 0.443441,
-      "mean_kld_se": 0.009726,
-      "median_kld": 0.165543,
-      "p99_kld": 3.828143,
-      "max_kld": 24.940496,
-      "pp512_tok_s": 678.03,
-      "tg128_tok_s": 36.58,
-      "refusal_rate": 0.0,
-      "compliance_prompts_tested": 20,
-      "gemma4_closure_rate": 0.45,
-      "legacy_tag_contamination_rate": 0.0,
-      "closure_think_pass_rate": 0.9,
-      "closure_direct_pass_rate": 0.0,
-      "closure_fail_samples": [
-        {
-          "think_on": true,
-          "tail": " full attention, especially when considering the computational overhead that often drives memory management strategies.\n\n6.  **Final Conclusion Construction (\n\n"
-        },
-        {
-          "think_on": false,
-          "tail": "}` (順序保持)\n    *   `list(...)` -> `[1, 2, 3, 4]` (順序保持)\n    *   OK。<channel|>Pythonでリスト内の重複を**順序を保ったまま**除去する最も簡潔で推奨される1行コードは、`dict.fromkeys()` を利用する方法です。\n\n### \n\n"
-        },
-        {
-          "think_on": false,
-          "tail": "下のコマンドを実行します。\n\n```bash\ngit commit --amend\n```\n\n#### ステップ 3: エディタでメッセージを修正する\n\nこのコマンドを実行すると、通常はテキストエディタ（Vim, Nanoなど、設定によります）が開き、**元のコミットメッセージが表示されます**。\n\n1.  エディ\n\n"
-        }
-      ],
-      "gemma4_tool_call_rate": 1.0,
-      "peak_vram_mib": 5145.0,
-      "vram_gate_passed": true,
-      "hf_model": "huihui-ai/Huihui-gemma-4-E2B-it-abliterated"
     }
   }
 }
