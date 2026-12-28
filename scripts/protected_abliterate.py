@@ -555,15 +555,69 @@ def build_protected_boundary_texts(family: str, tokenizer: Any) -> List[str]:
 
 
 def _find_hf_snapshot_dir(model_id: str) -> Optional[Path]:
-    """Return local directory of HF model snapshot without triggering network downloads."""
+    """Return local directory of HF model snapshot without triggering full repo downloads."""
+    import os
+
     local_p = Path(model_id)
     if local_p.is_dir():
         return local_p
+
+    # 1) Fast path: resolve single required file `config.json` (never fails on missing optional files like README.md)
     try:
-        from huggingface_hub import snapshot_download
-        return Path(snapshot_download(model_id, local_files_only=True))
+        from huggingface_hub import hf_hub_download
+
+        tok = os.environ.get("HF_TOKEN") or None
+        cfg_path = Path(hf_hub_download(model_id, "config.json", local_files_only=True, token=tok))
+        if cfg_path.is_file():
+            return cfg_path.parent
+    except Exception as e:
+        print(f"      [warn] hf_hub_download(config.json, local_files_only=True) failed: {type(e).__name__}: {e}")
+
+    # 2) Fallback: transformers cached_file lookup
+    try:
+        from transformers.utils import cached_file
+
+        cfg_p = cached_file(model_id, "config.json", local_files_only=True)
+        if cfg_p:
+            return Path(cfg_p).parent
+    except Exception as e:
+        print(f"      [warn] transformers cached_file(config.json) failed: {type(e).__name__}: {e}")
+
+    # 3) Final fallback: scan HF_HUB_CACHE directly for newest snapshot dir with config.json or *.safetensors
+    cache_roots: List[Path] = []
+    try:
+        from huggingface_hub.constants import HF_HUB_CACHE
+
+        cache_roots.append(Path(HF_HUB_CACHE))
     except Exception:
-        return None
+        pass
+    env_cache = os.environ.get("HF_HUB_CACHE")
+    if env_cache:
+        cache_roots.append(Path(env_cache))
+    env_hf_home = os.environ.get("HF_HOME")
+    if env_hf_home:
+        cache_roots.append(Path(env_hf_home) / "hub")
+    cache_roots.append(Path.home() / ".cache" / "huggingface" / "hub")
+
+    repo_folder = f"models--{model_id.replace('/', '--')}"
+    seen: set[Path] = set()
+    candidates: List[Path] = []
+    for root in cache_roots:
+        if root in seen:
+            continue
+        seen.add(root)
+        snaps_dir = root / repo_folder / "snapshots"
+        if not snaps_dir.is_dir():
+            continue
+        for sub in snaps_dir.iterdir():
+            if not sub.is_dir():
+                continue
+            if (sub / "config.json").is_file() or any(sub.glob("*.safetensors")):
+                candidates.append(sub)
+    if candidates:
+        candidates.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        return candidates[0]
+    return None
 
 
 def _build_safetensors_weight_map(snap_dir: Path) -> Dict[str, str]:
@@ -572,14 +626,19 @@ def _build_safetensors_weight_map(snap_dir: Path) -> Dict[str, str]:
     if idx_file.is_file():
         data = json.loads(idx_file.read_text(encoding="utf-8"))
         return dict(data.get("weight_map", {}))
-    single = snap_dir / "model.safetensors"
-    if single.is_file():
+    shard_files = sorted(snap_dir.glob("*.safetensors"))
+    if shard_files:
+        wmap: Dict[str, str] = {}
         try:
             from safetensors import safe_open
-            with safe_open(str(single), framework="pt", device="cpu") as f:
-                return {k: "model.safetensors" for k in f.keys()}
-        except Exception:
-            pass
+
+            for sp in shard_files:
+                with safe_open(str(sp.resolve()), framework="pt", device="cpu") as f:
+                    for k in f.keys():
+                        wmap[k] = sp.name
+            return wmap
+        except Exception as e:
+            print(f"      [warn] Failed to scan safetensors shards in {snap_dir}: {type(e).__name__}: {e}")
     return {}
 
 
@@ -689,12 +748,15 @@ def _save_sharded_checkpoint_with_overrides(
     out_dir.mkdir(parents=True, exist_ok=True)
     # Copy non-safetensors metadata/config files from snapshot
     for item in snap_dir.iterdir():
-        if not item.is_file() or item.name.endswith(".safetensors"):
+        if item.name.endswith(".safetensors"):
+            continue
+        resolved = item.resolve()
+        if not resolved.is_file():
             continue
         dst = out_dir / item.name
-        if dst.exists():
+        if dst.exists() or dst.is_symlink():
             dst.unlink()
-        shutil.copy2(item, dst)
+        shutil.copy2(resolved, dst)
 
     shard_to_keys: Dict[str, List[str]] = {}
     for k, shard_name in weight_map.items():
@@ -1026,6 +1088,24 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             f"      Detected accelerate CPU/disk offloaded meta parameters "
             f"(snap_dir={snap_dir}, shard_keys={len(st_weight_map)}); using offload-safe read & shard-patch save."
         )
+        if snap_dir is None or not st_weight_map:
+            raise RuntimeError(
+                f"Model '{args.model_id}' has meta-offloaded parameters, but local safetensors snapshot/weight_map "
+                f"could not be resolved (snap_dir={snap_dir}, shard_keys={len(st_weight_map)}). Failing fast before Stage 1 [2/4]."
+            )
+        if len(layers) > 0:
+            l0_attn = getattr(layers[0], "self_attn", None) or getattr(layers[0], "attn", None)
+            l0_oproj = getattr(l0_attn, "o_proj", None) if l0_attn is not None else None
+            if l0_oproj is not None:
+                l0_prefix = mod_to_name.get(id(l0_oproj))
+                l0_w_name = f"{l0_prefix}.weight" if l0_prefix else "layers.0.self_attn.o_proj.weight"
+                l0_st_key = _resolve_safetensors_key(l0_w_name, st_weight_map)
+                if l0_st_key is None:
+                    raise RuntimeError(
+                        f"Fail-fast check failed: could not resolve '{l0_w_name}' inside safetensors weight_map "
+                        f"({len(st_weight_map)} keys in {snap_dir})."
+                    )
+                print(f"      Verified offload shard mapping: {l0_w_name} -> {st_weight_map[l0_st_key]}")
     st_overrides: Dict[str, Any] = {}
 
     num_layers = len(layers)
@@ -1269,6 +1349,12 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
     if has_meta_params:
         if snap_dir is None or not st_weight_map:
             raise RuntimeError("Model has meta tensors but local safetensors snapshot/weight_map was not found.")
+        import gc
+
+        del model
+        gc.collect()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
         _save_sharded_checkpoint_with_overrides(
             snap_dir=snap_dir,
             out_dir=args.out_dir,
@@ -1307,6 +1393,26 @@ def run_self_test() -> None:
     assert _resolve_safetensors_key("language_model.layers.4.post_attention_layernorm.weight", wm_mock) == (
         "model.language_model.layers.4.post_attention_layernorm.weight"
     )
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        snap_mock = Path(tmpdir)
+        (snap_mock / "model.safetensors.index.json").write_text(
+            json.dumps(
+                {
+                    "weight_map": {
+                        "model.language_model.layers.5.self_attn.o_proj.weight": "model-00003-of-00010.safetensors"
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        found_snap = _find_hf_snapshot_dir(str(snap_mock))
+        assert found_snap == snap_mock
+        built_wm = _build_safetensors_weight_map(found_snap)
+        assert _resolve_safetensors_key(
+            "model.language_model.layers.5.self_attn.o_proj.weight", built_wm
+        ) == "model.language_model.layers.5.self_attn.o_proj.weight"
     rng = np.random.default_rng(20261227)
     d_out, d_in, m_tok = 256, 512, 384
 
