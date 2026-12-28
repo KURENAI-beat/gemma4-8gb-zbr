@@ -112,3 +112,13 @@
 3. **Colab Pro `L4` / `A100` 本番ビルド → Dell G15（RTX 4060 / Bazzite）実機検収・公開:**
    - `12B` 公開モデル比較は同一 QAT ベースの `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated` で公平実施。
    - Plato `2.94 MiB` Toggle LoRA 検証は公開を止めず、Bazzite 検収時の余力枠またはリリース後に実施。
+
+---
+
+## 7. Run 3 実行結果による最終決着（`72a74d1` / `dc7650b`）
+
+Run 3（`T4 ハイメモリ`、`X1` 省略）が **`GO_WITH_Q2_0_ONLY`** で完了し、レビュー依頼の論点はすべて実測で決着しました。
+
+- **Gate 1 & Gate 2 `PASS`:** 自前 **`C2`** が **`KLD = 0.034223` / 拒否 `0%` / Closure `1.0 (20/20)` / Tool `1.0 (8/8)` / 旧タグ `0%`** を達成。**`C3`（`Signed-Q2_0` ALS）** も `C0` 比 **KLD `-89.31%`**（`1.5019 GiB`、`93.34 tok/s`）。
+- **事後 Scale Refit は撤退規約どおり不採用:** `C4`（`-11.114%`）・`C4_q2only`（`-2.83%`、`val_mse` は `-21.93%` 低下）とも holdout KLD 悪化・`tool = 0.25` 横ばい。
+- **確定デフォルト（`dc7650b`）:** `26b_moe` は **`STAGE4_MODE=q2_0_only`**、`12b_qat` は **`STAGE4_MODE=none`**。詳細は [`results/e2b_gate_report.md`](../results/e2b_gate_report.md) および [`docs/E2B_GATE_ANALYSIS_2026-12-28.md`](E2B_GATE_ANALYSIS_2026-12-28.md) セクション 7 を参照。

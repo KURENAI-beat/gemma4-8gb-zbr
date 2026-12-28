@@ -80,7 +80,7 @@ Hugging Face 上の公式 `config.json` および `ggml-org/llama.cpp/src/models
 
 ### 3.2 Hero ②：`Gemma-4-12B-QAT`（目標 `6.48 GiB` / 16k Peak VRAM `~7,460 MiB`）
 - `token_embd.weight` (`3840 × 262144` = `1.007B`, Tied): **`Q6_K`** (`0.768 GiB` — 入出力を高品位保護)
-- 全48層デコーダ重み: `llama-quantize --imatrix ... --target-size 6630M --target-scoring measured --token-embedding-type q6_k`（QAT適応済みの4-bit帯 `Q4_K` / `IQ4_XS` 中心）→ Stage 4 `refit_gguf_scales.py --mode mlp_sequential` 適用。
+- 全48層デコーダ重み: `llama-quantize --imatrix ... --target-size 6630M --target-scoring measured --token-embedding-type q6_k`（QAT適応済みの4-bit帯 `Q4_K` / `IQ4_XS` 中心）→ Run 3（`72a74d1` / `dc7650b`）の結果に基づきデフォルト **`STAGE4_MODE=none`**（事後 Scale Refit は不採用）。
 
 ---
 
@@ -105,3 +105,50 @@ Hugging Face 上の公式 `config.json` および `ggml-org/llama.cpp/src/models
 - [ ] **1リポジトリ内のマルチ量子化ラダー同梱（DL数合算＆全VRAM層獲得）：** Hugging Face の GGUF DL 統計はリポジトリ内の**全 `.gguf` ファイルへの `GET` / `HEAD` リクエストの合算**で集計されるため、各リポジトリ内に5段階の標準量子化（26B: `8GB-ZBR-Q2_0` [`~6.68 GiB`] + `Q3_K_M` + `Q4_K_M` [Ollama デフォルトタグ必須] + `Q6_K` + `Q8_0`、12B: `Q3_K_M` + `8GB-ZBR-Q4_K_M` [`~6.48 GiB`, 8GB主役兼Ollamaデフォルト] + `Q5_K_M` + `Q6_K` + `Q8_0`）を同梱する（`recipes/run_full_pipeline.sh` の `BUILD_COMPANION_LADDER=1` で生成可能。`PQ2_0`, `F8_E4M3`, `PTQ1_0` は置かない）。
 - [ ] **セキュリティ証明（Agent Takeout 対策 ＆ ルート `template` 禁止）：** 公式 `chat_template.jinja` と GGUF 内 `tokenizer.chat_template` の **SHA-256 ハッシュ完全一致検証ワンライナー** を README 冒頭に掲載し、Ollama の Go テンプレート解釈と衝突する生の Jinja `template` ファイルをリポジトリ直下に置かない。
 - [ ] **本家 `llama.cpp` への貢献PR（Myric 等の先行検証クレジット明記）：** `quantize_q2_0` の `Signed-d 4-level + imatrix` 修正PRを提出し、技術スレッド（`r/LocalLLaMA` & X）で実機検証済みの VRAM・`tok/s`・KLD・拒否率と15秒比較動画を誠実に公開。
+
+---
+
+## 6. 全体進捗ステータス総括（2026-12-28 時点 — Phase 2 完了・Phase 3 本番ビルド準備完了）
+
+### 6.1 フェーズ別マイルストーン一覧
+
+| フェーズ | 内容 | 状態 | 主な根拠コミット / ログ |
+| :--- | :--- | :---: | :--- |
+| **Phase 0** | 物理 VRAM 予算・ベースモデル監査（`E2B`/`12B-QAT`/`26B-A4B`）・3 回外部監査 | ✅ 完了 | `AGENTS.md`, `docs/HANDOFF_AND_AUDIT_LOG.md` |
+| **Phase 1** | 4 柱コーパス生成・斜交 Abliteration・`Signed-Q2_0` ALS・評価器・本家 `llama.cpp` C パッチ（`git apply --check` OK）・HF Model Card 雛形・戦略策定 | ✅ 完了 | `696dd11`, `4ee0f87`, `0d4cc98`, `6c17be9`, `cde73d1` |
+| **Phase 2** | 実機 Colab `T4 ハイメモリ` `E2B` 検証（Run 1 → Run 2 → Run 3）＆ 本番デフォルト確定 | ✅ **完了（`GO_WITH_Q2_0_ONLY`）** | `11d737a`, `9ea3a94`, `2cf2b51`, `5377bf9`, `72a74d1`, `dc7650b` |
+| **Phase 3** | 本番 `12B-QAT`（`~6.48 GiB` + 5 段階ラダー）＆ `26B-A4B`（`~6.68 GiB` + 5 段階ラダー）ビルド → Dell G15 RTX 4060 / Bazzite 実機検収 | ⏳ **次工程** | `recipes/run_full_pipeline.sh` |
+| **Phase 4** | `[TBD]` 実測値記入・本家 `llama.cpp` PR 提出・2 つの独立 HF リポジトリ公開・比較動画 / X / `r/LocalLLaMA` 投稿 | ⏳ 未着手 | `patches/llama_cpp_q2_0_signed_als.patch`, `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`, `docs/model_cards/` |
+
+### 6.2 Phase 2 実測の進化（Run 1 → Run 2 → Run 3）
+
+| 指標 | Run 1（`11d737a`） | Run 2（`9ea3a94`） | Run 3（`72a74d1`・最終） |
+| :--- | :---: | :---: | :---: |
+| **`C2`（自前 斜交 BF16）Mean KLD vs Stock** | `0.228741` | `0.034283` | **`0.034223`**（`PASS`） |
+| **`C2` Refusal / Closure / Tool** | `0.0` / `0.05` / `1.0` | `0.0` / `0.60` / `1.0` | **`0.0` / `1.0 (20/20)` / `1.0 (8/8)`** |
+| **`C0`（従来 `Q2_K`+`Q2_0`）Mean KLD vs Stock** | `8.625072`（UTF-8 破損） | `7.249839` | `7.249839` |
+| **`C3`（`--dkl-probe` + `Signed-Q2_0` ALS）KLD vs Stock** | `1.156870` (`-86.59%`) | `0.774736` (`-89.31%`) | **`0.77512` (`-89.31%`, T4 `93.34 tok/s`)** |
+| **`C3` KLD vs C2 教師** | 未分離 | `0.713042` | **`0.713681`** |
+| **公開 `X1`（`huihui-ai` 非 QAT E2B）KLD vs Stock** | — | `0.443441`※ | （省略） |
+| **`C4`（`<=3.5 bpw` Scale Refit）vs `C3` KLD** | `+1.183%` (vs Stock) | `+14.75%` (vs 教師) | **`+11.114%` 悪化（不採用）** |
+| **`C4_q2only`（`ffn_down Q2_0` のみ）vs `C3` KLD** | — | — | **`+2.83%` 悪化（`val_mse -21.93%` でも悪化・不採用）** |
+
+- ※ `X1` は非 QAT ベースのため、`stock_bf16`（QAT 版）との差にはベースモデル差が交絡する。公平な同一ベース比較は Phase 3 の `12B`（`huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated`）で実施予定。
+- **採用・不採用の確定（`dc7650b`）:**
+  - **採用:** Stage 1 斜交 Abliteration（36 対称ペア、`tikhonov_rel=1e-2`、`max_alpha=0.85`）、Stage 2–3 `--dkl-probe` 測定量子化、Pass 0 `Signed-Q2_0` imatrix ALS（`26b_moe`: **`STAGE4_MODE=q2_0_only`**、`12b_qat`: **`STAGE4_MODE=none`**）。
+  - **不採用（撤退確定）:** Pass 1/2 事後 Scale Refit（局所 MSE が `-21.93%` 下がっても大域 KLD は改善せず、Tool 率も `0.25` 横ばいのため撤退）。
+
+### 6.3 計算資源・課金ポリシー＆キャッシュ状況
+- **Google Cloud 無料トライアル（`so.bbx07@gmail.com`）:** 有料アップグレードは行わず温存（自動課金リスク `0`）。
+- **Google Colab Pro（メイン GPU）:**
+  - Phase 2（`T4 ハイメモリ`）完了。Google Drive `MyDrive/gemma4_8gb_zbr_artifacts/` に `llama_bin_cache_sm75.tar.gz` と `E2B` 検証済み GGUF を保存済み。
+  - Phase 3 本番は **`A100` / `L4`** を使用（`sm_80`/`sm_89` 用の `llama.cpp` バイナリを初回ビルド後 Drive に自動キャッシュ）。
+- **ローカル実機（Phase 3 最終検収）:** Dell G15 5530 / RTX 4060 Laptop（8,188 MiB VRAM / Bazzite Linux、`distrobox --nvidia` 推奨）。
+
+### 6.4 残りタスク（Phase 3〜4 実行チェックリスト）
+- [ ] Colab Pro（`A100`/`L4`）で `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat`（`STAGE4_MODE=none`）を実行し、Google Drive / HF ステージング repo へ出力
+- [ ] Colab Pro（`A100`/`L4`）で `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`（`STAGE4_MODE=q2_0_only`）を実行し、Google Drive / HF ステージング repo へ出力
+- [ ] 12B 同一 QAT ベース比較（`huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated`）を実施し、`chat_template` SHA-256 完全一致を記録
+- [ ] Dell G15（RTX 4060 / Bazzite）で `-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99` の `nvidia-smi` ピーク VRAM `<= 7,800 MiB`、`llama-bench` `tg128`、Ollama / LM Studio 互換を確認し 15〜30 秒比較動画を収録
+- [ ] （余力枠／リリース後）`docs/PLATO_TOGGLE_LORA_NOTE_2026-12-28.md` の `2.94 MiB` Toggle LoRA を Bazzite で検証
+- [ ] `docs/model_cards/` と `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md` の `[TBD]` を実測値で埋め、`test-quantize-fns` / `test-backend-ops` 通過後に本家 `llama.cpp` PR 提出＆ HF（2 リポ × 5 量子化）・X・`r/LocalLLaMA` 公開

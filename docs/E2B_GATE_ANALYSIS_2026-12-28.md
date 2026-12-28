@@ -145,3 +145,28 @@
 2. **Run 2 `C4`（`+14.75%`）の真因特定と Step 2.5 修正完了:**
    - `protected_abliterate.py` が `dump_texts = harmless_prompts (36) + prot_texts (8) + calib` の順で先頭 `4,096` トークンを切っていたため、約 8 割以上が対照・境界プロンプトで埋まり（`eff_rank = 1.42〜1.80`）、490 会話 HF 実データにほぼ触れないまま過適合していた。
    - 修正済み：① `dump_texts` をシャッフル済み実データ 4 柱のみ（`max_tokens_per_text=128`）に変更、② Stage 1 を 1 パスフックキャッシュ化（**~30–50 倍高速化**）、③ Stage 4 `_split_fit_val` をシャッフル分割＋符号保持・`max_scale_ratio=2.0`・`min_val_rel_gain=1e-3`＋`row_batch=256` BLAS バッチ化（**~10–20 倍高速化**）、④ `run_eval_gates.py` の `think=False` に簡潔指示＋`n_predict=768/1024` 拡大。
+
+---
+
+## 7. Run 3（`72a74d1`）最終決着 — `GO_WITH_Q2_0_ONLY` ＆ 本番デフォルト確定（`dc7650b`）
+
+> **根拠ログ:** [`results/e2b_gate_report.md`](../results/e2b_gate_report.md) / [`results/e2b_gate_report.json`](../results/e2b_gate_report.json) / [`results/e2b_c4_refit_details.json`](../results/e2b_c4_refit_details.json) / [`results/e2b_c4_q2only_refit_details.json`](../results/e2b_c4_q2only_refit_details.json)（コミット `72a74d1`）
+
+| 条件 | 内容 | サイズ (GiB) | KLD vs Stock | KLD vs C2 教師 | 拒否率 | Closure (`think`/`direct`) | `<\|tool_call>` | `tg128` (T4) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **C0** | 素 → 従来 `Q2_K` + `Q2_0` | `1.5309` | `7.249839` | — | `0.0` | `0.0 (0.0/0.0)` | `0.0` | `122.52` |
+| **C1** | 保護なし → 従来 `Q2_K` + `Q2_0` | `1.5309` | `8.680419` | — | `0.0` | `0.0 (0.0/0.0)` | `0.0` | `111.23` |
+| **C2** | **自前 斜交・保護付き BF16（Gate 1 & 2 `PASS`）** | `8.6366` | **`0.034223`** | — | **`0.0`** | **`1.0 (1.0/1.0)`** | **`1.0`** | `39.59` |
+| **C3** | **`--dkl-probe` + `Signed-Q2_0` ALS（勝者）** | **`1.5019`** | **`0.77512`** | **`0.713681`** | `0.0` | `0.4 (0.6/0.2)` | `0.25` | **`93.34`** |
+| **C4** | `C3` + `<=3.5 bpw` Scale Refit (`0 B`) | `1.5019` | `0.865612` | `0.793` (`+11.11%` 悪化) | `0.0` | `0.4 (0.7/0.1)` | `0.25` | `93.87` |
+| **C4_q2only** | `C3` + `ffn_down` `Q2_0` のみ Refit (`0 B`) | `1.5019` | `0.803225` | `0.733881` (`+2.83%` 悪化) | `0.0` | `0.35 (0.4/0.3)` | `0.25` | `93.27` |
+
+### 確定判断（`dc7650b` で `recipes/run_full_pipeline.sh` に反映済み）
+1. **Gate 1 `PASS` & Gate 2 `PASS`:** 自前 `C2` が **KLD `0.034223` / 拒否 `0%` / Closure `100% (20/20)` / Tool `100% (8/8)` / 旧タグ混入 `0%`** を達成。
+2. **Pass 0 `Signed-Q2_0` imatrix ALS（`C3`）を採用確定:** 従来 `Q2_K`+`Q2_0`（`C0`）比で **KLD `-89.31%`**（サイズも `1.5309 → 1.5019 GiB` へ縮小、T4 `93.34 tok/s`）。
+3. **事後 Scale Refit（`C4` / `C4_q2only`）は不採用（撤退ライン発動）:**
+   - 128 トークンブロック分割＋実データ 490 会話に直して `C4_q2only` の `val_mse` が **`-21.93%`**（35 層平均）下がったにもかかわらず、holdout `mean_kld_vs_teacher` は **`C4`: `+11.114%`、`C4_q2only`: `+2.83%` 悪化**し、`tool` も `0.25` のまま横ばいだった。
+   - **解釈:** 局所 per-row MSE の最小化と、post-RMSNorm を経た大域 next-token KLD は必ずしも一致しない。この負の結果もモデルカード・`llama.cpp` PR に誠実に記載する。
+4. **本番デフォルト設定:**
+   - **`26b_moe`:** `STAGE4_MODE=q2_0_only`（Stage 1 斜交 + Stage 2–3 `--dkl-probe` + Pass 0 `Signed-Q2_0` ALS のみ）
+   - **`12b_qat`:** `STAGE4_MODE=none`（`Q2_0` テンソルなし。Stage 1 斜交 + Stage 2–3 `--dkl-probe` 測定量子化のみ）

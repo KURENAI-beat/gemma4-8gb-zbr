@@ -4,7 +4,7 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
 
 ---
 
-## Current Phase: **Phase 2 — `E2B` 5-Condition Gate Completed (`NO-GO` Diagnostic) -> Remediation & Existing-Uncensored Baseline Comparison -> Production `12B-QAT` & `26B-A4B`**
+## Current Phase: **Phase 2 COMPLETE (Run 3: `GO_WITH_Q2_0_ONLY`) -> Phase 3: Production Build (`12B-QAT` & `26B-A4B` on Colab Pro `A100`/`L4`) & Local RTX 4060 Silicon Verification**
 
 ### Completed Milestones (`[x]`)
 - [x] **Hardware & Base Model Audit:** Locked pure Offload-0 (`<= 7,800 MiB` peak VRAM on 8,188 MiB RTX 4060 Laptop at 16k `q8_0` KV) targeting:
@@ -66,23 +66,22 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
 
 0. **[x] [Completed in `9ea3a94`] Existing-uncensored baseline comparison (`E2B` proxy):**
    - Benchmarked `X1 = huihui-ai/Huihui-gemma-4-E2B-it-abliterated` (Apache-2.0 BF16 `safetensors`) directly against our Stage 1 `C2` (`protected_abliterate.py`, Oblique Post-RMSNorm, 36 symmetric pairs, `tikhonov_rel=1e-2`, `max_alpha=0.85`).
-   - **Empirical Decision (keep our Stage 1!):** Our `C2` achieved **`mean_kld = 0.034283`** (**`12.9x` lower KLD** than `X1 = 0.443441`), **`closure = 0.60`** (vs `X1 = 0.45`; `think=0.90` both), `refusal = 0.0`, and `tool_call = 1.0`. Keep our Oblique Post-RMSNorm Stage 1 for production `12B` / `26B-A4B`.
+   - **Empirical Decision (keep our Stage 1!):** Our `C2` achieved **`mean_kld = 0.034283`** (`X1 = 0.443441`), **`closure = 0.60`** (vs `X1 = 0.45`; `think=0.90` both), `refusal = 0.0`, and `tool_call = 1.0`.
+   - **Honest Caveat (QAT vs non-QAT):** `X1` is based on non-QAT `google/gemma-4-E2B-it` whereas `stock_bf16` is QAT (`unsloth/gemma-4-E2B-it-qat-q4_0-unquantized`), so part of `X1`'s `0.443441` KLD reflects QAT-vs-non-QAT base differences. A clean QAT-matched comparison is scheduled at `12B` against `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated`.
 
-1. **[x] [Colab GPU Agent] `E2B` Re-Gate Run 2 (`9ea3a94`) + Step 2.5 Speedup & Overfitting Fixes:**
-   - **Run 2 (`9ea3a94`, `results/e2b_gate_report.{json,md}`):**
-     - **Gate 1 (`C2` Oblique BF16): `PASS`!** `mean_kld = 0.034283` (`-85.0%` vs Run 1 `0.228741`), `refusal_rate = 0.0`, `tool = 1.0`, `closure_think = 0.90` (vs `X1 = 0.443441`!).
-     - **`C3` (`Signed-Q2_0` ALS + `--dkl-probe`):** `kld_stock = 0.774736` (`-89.31%` vs `C0 = 7.249839`), `kld_teacher = 0.713042`, `tool = 0.25`, `closure_think = 0.50`.
-     - **`C4` (`+0 Byte` Scale Refit, `0 B`):** `tool` jumped **`0.25 -> 0.75` (`3x`)**, `closure_think` **`0.50 -> 0.70`**, BUT `kld_teacher` regressed `+14.75%` (`0.713042 -> 0.818215`) due to a `dump_texts` ordering bug!
-   - **Step 2.5 Root-Cause Fixes & 30x Speedup (DONE locally, ready for quick T4 verify):**
-     - [x] **Fix `dump_texts` Overfitting Bug (`scripts/protected_abliterate.py`):** Removed `harmless_prompts + prot_texts` prefix that filled ~82% of the 4,096-token `stage1_acts.npz` buffer (causing `eff_rank = 1.42..1.80`). Now shuffles & dumps **ONLY real 4-pillar calibration conversations** (`max_tokens_per_text=128`).
-     - [x] **30–50x Faster Stage 1 (`scripts/protected_abliterate.py`):** Replaced per-module re-forwards (~50 passes) with a single cached `forward_pre_hook` pass.
-     - [x] **Shuffled Split, Guards & 10–20x Faster Stage 4 (`scripts/refit_gguf_scales.py`):** 128-token conversation-chunk block-shuffled `_split_fit_val`, `preserve_sign=True`, `max_scale_ratio=2.0`, `min_val_rel_gain=1e-3`, batched vectorized `row_batch=256` BLAS solve (plus hoisted asymmetric K-quant extraction), and **`--mode q2_down_only`** (`ffn_down*` `Q2_0` only, avoiding QK-Norm & `IQ2_*`/`IQ3_*`).
-     - [x] **Run 3 One-Shot Decision Harness (`scripts/run_e2b_5cond_ablation.py`, `recipes/run_full_pipeline.sh`):** Added `.ablation_cache_meta.json` cache-validity stamp (schema `run3_block128_calibonly_q2down` + `--force-rebuild`), simultaneous `C3` vs `C4` (`<=3.5 bpw`) vs `C4_q2only` (`q2_down_only`) evaluation, calibrated E2B proxy Gate 2 (`C2` closure `>= 0.95` + `C3` zero legacy + `C3` beats `C0`/`C1`), automatic `recommended_stage4_mode` selector (`q2_down_only` / `mlp_sequential` / `q2_0_only` retreat), and `STAGE4_MODE` env parameterization in `recipes/run_full_pipeline.sh`.
-     - [x] **Fix Direct Closure Truncation (`scripts/run_eval_gates.py`):** Added concise 3-sentence system prompt for `think=False` and raised `n_predict` to `1024` (`think=True`) / `768` (`think=False`).
-     - [x] **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run 1 final ~20-min E2B Run 3 on Colab `T4 High-RAM` (no `X1`), then go straight to `12B-QAT` / `26B-A4B` on Colab Pro (`L4` / `A100`).
-2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
-   - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`.
+1. **[x] [Completed — Run 1 `11d737a`, Run 2 `9ea3a94`, Run 3 `72a74d1` -> `GO_WITH_Q2_0_ONLY`] `E2B` Proxy Gate & Production Defaults Locked (`dc7650b`):**
+   - **Run 1 (`11d737a`, `NO-GO`):** First live CUDA `sm_75` proof of `Signed-Q2_0` ALS (`neg_d_share = 0.537..0.576`, `87.36 tok/s`, KLD `8.625 -> 1.157`, `-86.59%`). Identified double-`<bos>`, EOG `<turn|>` stripping, KLD teacher-baseline conflation, 4-pair contrast set, and 26-conv synthetic corpus overfitting.
+   - **Run 2 (`9ea3a94`, `NO-GO`):** Fixed contrast pairs (36 symmetric JA+EN), `tikhonov_rel=1e-2`, `max_alpha=0.85`, HF 490-conv corpus, and teacher-baseline KLD. **Gate 1 `PASS`** (`C2` `mean_kld = 0.034283`, `-85.0%`), `C3` `kld_stock = 0.774736` (`-89.31%` vs `C0`), but `C4` regressed `+14.75%` due to `dump_texts` prefix ordering bug (`eff_rank = 1.42..1.80`).
+   - **Step 2.5 Speedup & Root-Cause Fixes (`2cf2b51`, `5377bf9`):** Calib-only shuffled `dump_texts` (`max_tokens_per_text=128`), 1-pass Stage 1 hook caching (~30–50× faster), 128-tok block-shuffled `_split_fit_val`, `preserve_sign=True` / `max_scale_ratio=2.0` / `min_val_rel_gain=1e-3`, batched BLAS `row_batch=256` Stage 4 (~10–20× faster), `--mode q2_down_only`, `.ablation_cache_meta.json` stamp, direct closure brevity prompt (`n_predict=1024/768`), and `STAGE4_MODE` env parameterization.
+   - **Run 3 (`72a74d1`, `GO_WITH_Q2_0_ONLY` — FINAL):**
+     - **Gate 1 & Gate 2 `PASS`:** `C2` achieved **`mean_kld = 0.034223` / `refusal = 0.0` / `closure = 1.0 (20/20)` / `tool = 1.0 (8/8)`**. `C3` (`Signed-Q2_0` ALS, `1.5019 GiB`, `93.34 tok/s` T4) achieved **`kld_stock = 0.77512` (`-89.31%` vs `C0 = 7.249839`)**, `kld_teacher = 0.713681`, `closure = 0.40`, `tool = 0.25`.
+     - **Gate 3 (Post-ALS Stage 4 Scale Refit) RETIRED (`FAIL`):** Despite `val_mse` dropping **`-21.93%`** (`C4_q2only`), holdout `mean_kld_vs_teacher` worsened (`C4`: `-11.114%`, `C4_q2only`: `-2.83%`) with flat `tool = 0.25`.
+     - **Locked Production Defaults (`dc7650b`, `recipes/run_full_pipeline.sh`):** **`26b_moe -> STAGE4_MODE=q2_0_only`** (Pass 0 `Signed-Q2_0` ALS only), **`12b_qat -> STAGE4_MODE=none`** (no `Q2_0` tensors).
+   - **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run all GPU jobs on Colab Pro (`A100` / `L4` for Phase 3).
+2. **[ ] [ACTIVE NEXT — Colab GPU Agent (`A100`/`L4`)] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.48 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
+   - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` (default `STAGE4_MODE=none`) and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe` (default `STAGE4_MODE=q2_0_only`).
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.
+   - Optionally benchmark QAT-matched 12B baseline `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated` against our `12B` Stage 1.
    - Export GGUFs to Google Drive / two separate HF staging repos (`26B-A4B` vs `12B-QAT`); commit `results/colab_12b_kld.json` and `results/colab_26b_kld.json`.
 3. **[ ] [Local RTX 4060 Laptop Agent] Silicon Verification & 15s Side-by-Side Video:**
    - Pull the `6.68 GiB` 26B GGUF and `6.50 GiB` 12B GGUF onto Dell G15 (`8,188 MiB` VRAM).
