@@ -100,26 +100,31 @@ echo "=== [Stage 3] Non-Uniform Sensitivity Quantization ==="
 
 cp "${WORKDIR}/${OUT_STEM}.gguf" "${WORKDIR}/${OUT_STEM}-pre-refit.gguf"
 
-echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Drift-Damped Sequential Scale Refit ==="
+echo "=== [Stage 4] Signed-Q2_0 imatrix ALS Rescue + Zero-Byte Scale Refit (STAGE4_MODE=${STAGE4_MODE:-mlp_sequential}) ==="
 GGML_LIB_ARGS=()
 GGML_CPU_SO="$(find "${LLAMA_DIR}/build" -name 'libggml-cpu.so*' -o -name 'libggml-cpu.dylib*' 2>/dev/null | head -n 1 || true)"
 if [[ -n "${GGML_CPU_SO}" ]]; then
   GGML_LIB_ARGS=(--ggml-lib "${GGML_CPU_SO}")
 fi
 
-python3 scripts/refit_gguf_scales.py \
-  --verify-c-parity \
-  --quant-gguf "${WORKDIR}/${OUT_STEM}.gguf" \
-  --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
-  --imatrix "${WORKDIR}/abliterated.imatrix" \
-  --activations "${WORKDIR}/stage1_acts.npz" \
-  --reencode-q2-0 \
-  --mode mlp_sequential \
-  --seq-damping 0.40 \
-  --rel-lambda "${REFIT_REL_LAMBDA:-0.015}" \
-  --max-bpw "${REFIT_MAX_BPW:-3.5}" \
-  --report-json "results/colab_${TARGET}_refit.json" \
-  "${GGML_LIB_ARGS[@]}"
+STAGE4_MODE="${STAGE4_MODE:-mlp_sequential}"
+if [[ "${STAGE4_MODE}" == "none" ]]; then
+  echo "[SKIP] STAGE4_MODE=none — keeping Stage 3 quantized GGUF untouched."
+else
+  python3 scripts/refit_gguf_scales.py \
+    --verify-c-parity \
+    --quant-gguf "${WORKDIR}/${OUT_STEM}.gguf" \
+    --teacher-gguf "${WORKDIR}/teacher_bf16.gguf" \
+    --imatrix "${WORKDIR}/abliterated.imatrix" \
+    --activations "${WORKDIR}/stage1_acts.npz" \
+    --reencode-q2-0 \
+    --mode "${STAGE4_MODE}" \
+    --seq-damping 0.40 \
+    --rel-lambda "${REFIT_REL_LAMBDA:-0.015}" \
+    --max-bpw "${REFIT_MAX_BPW:-3.5}" \
+    --report-json "results/colab_${TARGET}_refit.json" \
+    "${GGML_LIB_ARGS[@]}"
+fi
 
 # Optional multi-quant companion ladder for Hugging Face download aggregation
 # (see docs/STRATEGY_HF_PACKAGING_AND_DOWNLOADS.md: separate repos per base model,

@@ -94,3 +94,21 @@
 2. **Stage 4 の対象範囲と撤退ライン:** クリーンな 490 会話でも `C4` の `mean_kld_vs_teacher` が改善しなかった場合、**「`Q2_0` のみ Refit（`IQ*` 除外）」を試す価値があるか、それとも `Pass 0 Signed-Q2_0 ALS` のみで本番に進むべきか？**（特に `IQ2_XXS` 等に対する `preserve_sign=True` ガードの妥当性や、Gemma 4 の post-RMSNorm 構造で per-row MSE 最適化がそもそも KLD に効きにくくないかも意見を聞きたい）
 3. **コミュニティ比較の公平性:** `X1`（非 QAT ベース）と `C2`（QAT ベース）の交絡を踏まえ、12B では **`huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated`** のような **QAT 同士の公開モデル** を比較対象にする方針でよいか？また Plato `2.94 MiB` Toggle LoRA の Bazzite 実測はリリース前／後のどちらに入れるべきか？
 4. **Gate 2 の proxy 閾値:** `2.76 bpw` まで極端に詰めた `E2B` 代理モデルに `closure >= 0.95` を課すのは厳しすぎないか？（`C2` BF16 の closure `>= 0.95` と、`C3`/`C4` の `KLD`・`tool`・`C0`/`C1` 比の改善で判定し、最終 `>= 0.95` は本番 `12B`/`26B` に課すべきか？）
+
+---
+
+## 6. レビュー結論と Run 3 実行規約（確定）
+
+ユーザー・レビューア合意の最短 3 ステップ方針をコードへ反映完了：
+
+1. **ローカル修正（1 コミット完了）:**
+   - `scripts/refit_gguf_scales.py`: `_split_fit_val` をトークン個別シャッフルから **128 トークン会話チャンク単位のブロック分割** へ変更（隣接トークンリーク防止）し、QK-Norm 角度歪み・`IQ2_*`/`IQ3_*` を避ける **`--mode q2_down_only`**（`ffn_down*` の `Q2_0` のみ Refit）を追加。
+   - `scripts/run_e2b_5cond_ablation.py`: `.ablation_cache_meta.json` スタンプ（`run3_block128_calibonly_q2down` + `--force-rebuild`）で旧キャッシュ誤再利用を防止し、1 回の実行で **`C3` / `C4`（`<= 3.5 bpw`）/ `C4_q2only`（`q2_down_only`）** を同時評価。Gate 2 を E2B proxy 適正値（`C2` BF16 closure `>= 0.95` + `C3` 旧タグ `0` + `C3` tool `> C1` & KLD `< C0`）に調整し、`recommended_stage4_mode` 自動判定を実装。
+   - `recipes/run_full_pipeline.sh`: `STAGE4_MODE` 環境変数（`mlp_sequential` | `q2_down_only` | `q2_0_only` | `none`）に対応。
+2. **Colab `T4 ハイメモリ` で Run 3 を 1 回だけ実行（約 20 分、`X1` 省略）:**
+   - **事前固定の撤退ライン:**
+     - `C4_q2only` または `C4` が `C3` の `mean_kld_vs_teacher` を改善し Tool 率を維持・向上 → 勝ち設定を本番 `26B-A4B` に採用。
+     - どちらも `C3` の KLD を改善しなかった場合 → Stage 4 Scale Refit を深追いせず、本番は **Pass 0 `Signed-Q2_0` ALS のみ（`STAGE4_MODE=q2_0_only`、`12B-QAT` は `none` 可）** に即確定。
+3. **Colab Pro `L4` / `A100` 本番ビルド → Dell G15（RTX 4060 / Bazzite）実機検収・公開:**
+   - `12B` 公開モデル比較は同一 QAT ベースの `huihui-ai/Huihui-gemma-4-12B-it-qat-q4_0-unquantized-abliterated` で公平実施。
+   - Plato `2.94 MiB` Toggle LoRA 検証は公開を止めず、Bazzite 検収時の余力枠またはリリース後に実施。

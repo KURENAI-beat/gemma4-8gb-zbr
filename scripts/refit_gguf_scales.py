@@ -745,15 +745,46 @@ def solve_asymmetric_nnls_ridge_row(
 # Core 2D Matrix & 3D MoE Routed Refitters
 # ---------------------------------------------------------------------------
 
-def _split_fit_val(x_all: np.ndarray, val_frac: float = 0.25, seed: int = 20261228) -> Tuple[np.ndarray, np.ndarray]:
-    """Deterministically shuffle columns before splitting so fit & val span all conversations."""
+def _split_fit_val(
+    x_all: np.ndarray,
+    val_frac: float = 0.25,
+    seed: int = 20261228,
+    block_size: int = 128,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Deterministically shuffle contiguous conversation-chunk blocks (`block_size=128`)
+    before splitting into `fit` / `val` so adjacent tokens within the same conversation
+    never leak across the split boundary while both splits span diverse conversations.
+    """
     m = x_all.shape[1]
-    n_val = max(8, int(round(m * val_frac)))
-    if m - n_val < 16:
-        n_val = max(1, m // 4)
-    n_fit = m - n_val
-    perm = np.random.default_rng(seed).permutation(m)
-    return x_all[:, perm[:n_fit]], x_all[:, perm[n_fit:]]
+    target_val = max(8, int(round(m * val_frac)))
+    if m - target_val < 16:
+        target_val = max(1, m // 4)
+    eff_block = block_size if m >= 4 * block_size else max(1, m // 8)
+    blocks = [np.arange(s, min(m, s + eff_block)) for s in range(0, m, eff_block)]
+    if len(blocks) <= 1:
+        n_fit = m - target_val
+        perm = np.random.default_rng(seed).permutation(m)
+        return x_all[:, perm[:n_fit]], x_all[:, perm[n_fit:]]
+
+    order = np.random.default_rng(seed).permutation(len(blocks))
+    val_parts: List[np.ndarray] = []
+    fit_parts: List[np.ndarray] = []
+    val_cnt = 0
+    for idx_pos, bi in enumerate(order):
+        blk = blocks[int(bi)]
+        remaining = len(order) - idx_pos - 1
+        # Keep at least 1 block in fit and place blocks into val until target_val is met
+        if remaining > 0 and (val_cnt < target_val or not val_parts):
+            val_parts.append(blk)
+            val_cnt += int(blk.size)
+        else:
+            fit_parts.append(blk)
+    if not fit_parts:
+        fit_parts.append(val_parts.pop())
+    fit_idx = np.concatenate(fit_parts)
+    val_idx = np.concatenate(val_parts)
+    return x_all[:, fit_idx], x_all[:, val_idx]
 
 
 def refit_2d_blocks_array(
@@ -1057,16 +1088,18 @@ def refit_mlp_triplet_sequential(
     min_expert_tokens: int = 48,
     rel_lambda: float = 1.5e-2,
     max_bpw: float = 0.0,
+    only_down_q2_0: bool = False,
     ggml_c_dequant=None,
 ) -> List[Dict[str, Any]]:
     """
     Target-Activation Drift-Damped Sublayer-Sequential Refit for Dense or 3D MoE Gated-MLP:
-      Step 1: Refit `gate` and `up` using `X_ffn_in` (when `bpw <= max_bpw`, or always if `max_bpw <= 0`).
+      Step 1: Refit `gate` and `up` using `X_ffn_in` (when eligible).
       Step 2: Dequantize `gate` and `up` weights to form `H_hat = act(W_hat_gate X) * (W_hat_up X)`,
               and form drift-damped target input `H_targ = (1 - beta) * H_hat + beta * H_clean` (`beta = seq_damping in [0.25, 0.50]`,
               motivated by asymmetric calibration analysis in GPTAQ, Li et al., ICML 2025).
               (Prevents `beta = 1.0` variance overfitting to unstructured upstream error while compensating systematic 2-bit shrinkage!)
-      Step 3: Refit `down` mapping quantized `H_hat` -> `W_down @ H_targ` (when `bpw <= max_bpw`).
+      Step 3: Refit `down` mapping quantized `H_hat` -> `W_down @ H_targ` (when eligible).
+    When `only_down_q2_0=True`, leaves `gate`/`up` untouched and refits only `Q2_0` `ffn_down*` tensors.
     """
     wg_t = load_unquantized_gguf_tensor(teacher_mm, t_gate)
     wu_t = load_unquantized_gguf_tensor(teacher_mm, t_up)
@@ -1074,6 +1107,8 @@ def refit_mlp_triplet_sequential(
     beta = float(np.clip(seq_damping, 0.0, 1.0))
 
     def _bpw_ok(info: GGUFTensorInfo) -> bool:
+        if only_down_q2_0:
+            return info.ggml_type == GGML_TYPE_Q2_0 and "ffn_down" in info.name
         return max_bpw <= 0.0 or spec_bpw(info.ggml_type) <= max_bpw
 
     out_stats: List[Dict[str, Any]] = []
@@ -1177,6 +1212,7 @@ def refit_fused_moe_mlp_sequential(
     min_expert_tokens: int = 48,
     rel_lambda: float = 1.5e-2,
     max_bpw: float = 0.0,
+    only_down_q2_0: bool = False,
     ggml_c_dequant=None,
 ) -> List[Dict[str, Any]]:
     """
@@ -1196,6 +1232,8 @@ def refit_fused_moe_mlp_sequential(
     beta = float(np.clip(seq_damping, 0.0, 1.0))
 
     def _bpw_ok(info: GGUFTensorInfo) -> bool:
+        if only_down_q2_0:
+            return info.ggml_type == GGML_TYPE_Q2_0 and "ffn_down" in info.name
         return max_bpw <= 0.0 or spec_bpw(info.ggml_type) <= max_bpw
 
     m_tot = x_moe_in.shape[1]
@@ -2130,13 +2168,20 @@ def run_self_test() -> None:
             cq_mm.close()
             ct_mm.close()
 
-        # Step F: Verify deterministic shuffled _split_fit_val alignment & sign-preservation guard
-        xa_t = np.arange(100, dtype=np.float32)[None, :]
+        # Step F: Verify deterministic 128-token block-shuffled _split_fit_val & zero split blocks
+        xa_t = np.arange(1024, dtype=np.float32)[None, :]
         xb_t = -xa_t
         fa_t, va_t = _split_fit_val(xa_t)
         fb_t, vb_t = _split_fit_val(xb_t)
         assert np.array_equal(fa_t, -fb_t) and np.array_equal(va_t, -vb_t)
-        assert not np.array_equal(fa_t[0], np.arange(75, dtype=np.float32)), "split should be shuffled"
+        fit_set = set(int(v) for v in fa_t[0])
+        val_set = set(int(v) for v in va_t[0])
+        assert fit_set.isdisjoint(val_set) and len(fit_set) + len(val_set) == 1024
+        for blk_k in range(8):
+            blk_ids = set(range(blk_k * 128, (blk_k + 1) * 128))
+            assert blk_ids.issubset(fit_set) or blk_ids.issubset(val_set), f"Block {blk_k} leaked across fit/val!"
+
+        # Verify sign-preservation guard
         d_s_orig = np.array([1.0, -1.0], dtype=np.float32)
         zf_s = np.eye(2, 64, dtype=np.float64)
         zv_s = np.eye(2, 32, dtype=np.float64)
@@ -2144,6 +2189,45 @@ def run_self_test() -> None:
         yv_s = (-1.5 * zv_s[0] - 1.0 * zv_s[1])
         _, ok_flip, *_ = solve_symmetric_scales_row(yf_s, zf_s, yv_s, zv_s, d_s_orig, preserve_sign=True)
         assert ok_flip is False, "preserve_sign=True must reject sign-flipping scale update"
+
+        # Step G: Verify `only_down_q2_0=True` leaves Q2_0 gate/up untouched and refits only ffn_down
+        q2o_q_path = tmp / "q2o_q.gguf"
+        q2o_t_path = tmp / "q2o_t.gguf"
+        _build_synthetic_gguf_v3(
+            q2o_q_path,
+            [
+                ("blk.0.ffn_gate.weight", (d_model, d_ff), GGML_TYPE_Q2_0, encode_signed_q2_0_als(w_gate)),
+                ("blk.0.ffn_up.weight", (d_model, d_ff), GGML_TYPE_Q2_0, encode_signed_q2_0_als(w_up)),
+                ("blk.0.ffn_down.weight", (d_ff, d_model), GGML_TYPE_Q2_0, encode_signed_q2_0_als(w_down)),
+            ],
+        )
+        _build_synthetic_gguf_v3(
+            q2o_t_path,
+            [
+                ("blk.0.ffn_gate.weight", (d_model, d_ff), GGML_TYPE_F32, w_gate.tobytes()),
+                ("blk.0.ffn_up.weight", (d_model, d_ff), GGML_TYPE_F32, w_up.tobytes()),
+                ("blk.0.ffn_down.weight", (d_ff, d_model), GGML_TYPE_F32, w_down.tobytes()),
+            ],
+        )
+        pq2_q, pq2_t = parse_gguf_file(q2o_q_path), parse_gguf_file(q2o_t_path)
+        with q2o_q_path.open("r+b") as qf, q2o_t_path.open("rb") as tf:
+            qq_mm = mmap.mmap(qf.fileno(), 0, access=mmap.ACCESS_WRITE)
+            qt_mm = mmap.mmap(tf.fileno(), 0, access=mmap.ACCESS_READ)
+            g_b = bytes(qq_mm[pq2_q.tensors["blk.0.ffn_gate.weight"].abs_offset : pq2_q.tensors["blk.0.ffn_gate.weight"].abs_offset + pq2_q.tensors["blk.0.ffn_gate.weight"].n_bytes])
+            u_b = bytes(qq_mm[pq2_q.tensors["blk.0.ffn_up.weight"].abs_offset : pq2_q.tensors["blk.0.ffn_up.weight"].abs_offset + pq2_q.tensors["blk.0.ffn_up.weight"].n_bytes])
+            q2o_sts = refit_mlp_triplet_sequential(
+                qq_mm, qt_mm,
+                pq2_q.tensors["blk.0.ffn_gate.weight"], pq2_q.tensors["blk.0.ffn_up.weight"], pq2_q.tensors["blk.0.ffn_down.weight"],
+                pq2_t.tensors["blk.0.ffn_gate.weight"], pq2_t.tensors["blk.0.ffn_up.weight"], pq2_t.tensors["blk.0.ffn_down.weight"],
+                x_cal, arch="gemma4", only_down_q2_0=True,
+            )
+            g_a = bytes(qq_mm[pq2_q.tensors["blk.0.ffn_gate.weight"].abs_offset : pq2_q.tensors["blk.0.ffn_gate.weight"].abs_offset + pq2_q.tensors["blk.0.ffn_gate.weight"].n_bytes])
+            u_a = bytes(qq_mm[pq2_q.tensors["blk.0.ffn_up.weight"].abs_offset : pq2_q.tensors["blk.0.ffn_up.weight"].abs_offset + pq2_q.tensors["blk.0.ffn_up.weight"].n_bytes])
+            assert g_b == g_a and u_b == u_a, "only_down_q2_0=True must not touch gate/up!"
+            assert [s["tensor"] for s in q2o_sts] == ["blk.0.ffn_down.weight"]
+            qq_mm.flush()
+            qq_mm.close()
+            qt_mm.close()
 
         print(
             json.dumps(
@@ -2235,9 +2319,9 @@ def main() -> None:
     )
     parser.add_argument(
         "--mode",
-        choices=["mlp_sequential", "independent", "q2_0_only"],
+        choices=["mlp_sequential", "independent", "q2_0_only", "q2_down_only"],
         default="mlp_sequential",
-        help="Refit mode: `mlp_sequential` compensates gate/up -> down drift; `q2_0_only` runs Pass 0 Signed-Q2_0 ALS only",
+        help="Refit mode: `mlp_sequential` compensates gate/up -> down drift; `q2_down_only` refits only Q2_0 ffn_down*; `q2_0_only` runs Pass 0 Signed-Q2_0 ALS only",
     )
     parser.add_argument("--seq-damping", type=float, default=0.40, help="Target-activation drift damping beta in [0,1]")
     parser.add_argument("--min-expert-tokens", type=int, default=48, help="Min routed tokens required to refit a 3D MoE expert")
@@ -2289,6 +2373,8 @@ def main() -> None:
     skipped_high_bpw = 0
 
     def _bpw_allowed(info: GGUFTensorInfo) -> bool:
+        if args.mode == "q2_down_only":
+            return info.ggml_type == GGML_TYPE_Q2_0 and "ffn_down" in info.name
         return args.max_bpw <= 0.0 or (info.ggml_type in BLOCK_SPECS and spec_bpw(info.ggml_type) <= args.max_bpw)
 
     work_gguf = args.quant_gguf
@@ -2322,7 +2408,8 @@ def main() -> None:
                     )
 
             # Pass 1: Sublayer-Sequential MLP Triplet / Fused-MoE Refit (`ffn_gate` + `ffn_up` / `ffn_gate_up_exps` -> `ffn_down*`)
-            if args.mode == "mlp_sequential" and act_archive is not None:
+            if args.mode in ("mlp_sequential", "q2_down_only") and act_archive is not None:
+                is_q2_down_only = args.mode == "q2_down_only"
                 layer_ids = sorted(
                     {int(m.group(1)) for n in pq.tensors for m in [re.match(r"^blk\.(\d+)\.", n)] if m}
                 )
@@ -2363,6 +2450,7 @@ def main() -> None:
                                 min_expert_tokens=args.min_expert_tokens,
                                 rel_lambda=args.rel_lambda,
                                 max_bpw=args.max_bpw,
+                                only_down_q2_0=is_q2_down_only,
                                 ggml_c_dequant=c_bridge,
                             )
                         except NotImplementedError:
@@ -2412,6 +2500,7 @@ def main() -> None:
                                 min_expert_tokens=args.min_expert_tokens,
                                 rel_lambda=args.rel_lambda,
                                 max_bpw=args.max_bpw,
+                                only_down_q2_0=is_q2_down_only,
                                 ggml_c_dequant=c_bridge,
                             )
                             processed.update((gun, dn_exp))
