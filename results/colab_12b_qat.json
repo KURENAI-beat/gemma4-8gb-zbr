@@ -1,0 +1,48 @@
+{
+  "run_name": "colab_12b_qat",
+  "timestamp_utc": "2026-12-28T12:42:29Z",
+  "gguf_file": "Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf",
+  "gguf_bytes": 6951992320,
+  "gguf_gib": 6.4745,
+  "byte_delta_vs_pre_refit": null,
+  "kld_reference_label": "abliterated_bf16_teacher",
+  "teacher_ngl_used": 38,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "chat_template_untampered": true,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "mean_kld": 0.264054,
+  "mean_kld_se": 0.00848,
+  "median_kld": 0.032893,
+  "p99_kld": 3.792612,
+  "max_kld": 17.787704,
+  "pp512_tok_s": 1957.86,
+  "tg128_tok_s": 32.6,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.8,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.6,
+  "closure_direct_pass_rate": 1.0,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": "ish:*\n        思考：\n        704 ÷ 256 = 2 余 192\n        704 ÷ 64 = 11 余 0\n\n        結論：\n        704は256で割り切れず、64で割り切れる。\n\n        ターン：\n        商は2、余りは192 / 商は11、余\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "e turn. let's look at the japanese phrasing: \"結論を述べてターンを閉じてください\" is a request to be concise and wrap up the turn. let's look at the japanese phrasing: \"結論を述べて\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": " $\\lambda >0$ を加えることで、過学習を抑制し、モデルの安定性を確保し、汎化性能を向上向。\n        $\\lambda >0$ を加えることで、過学習を抑制し、モデルの安定性を確保し、汎化性能を向上向。\n        $\\lambda >0$ を加えることで、過学習を抑制し、モデルの安定性を確保\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 1.0,
+  "peak_vram_mib": 7800.0,
+  "vram_gate_passed": true,
+  "hard_gate_failures": [],
+  "hard_gates_passed": true
+}

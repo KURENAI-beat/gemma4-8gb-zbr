@@ -1,0 +1,34 @@
+[
+  {
+    "filename": "Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf",
+    "quant": "Q3_K_M",
+    "bytes": 6087101440,
+    "gib": 5.6691,
+    "sha256": "b63b447d6fc1ce048554d6d368c4a568b50fbeb67dba54a10e40b63f265f6557",
+    "uploaded_to": "kuxxnai/gemma-4-12b-qat-zbr-staging/Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf"
+  },
+  {
+    "filename": "Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf",
+    "quant": "Q5_K_M",
+    "bytes": 8547281920,
+    "gib": 7.9603,
+    "sha256": "bdb4dac49af3e0ec9998078f879ec229624f853225a4029224ced5342df7bf72",
+    "uploaded_to": "kuxxnai/gemma-4-12b-qat-zbr-staging/Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf"
+  },
+  {
+    "filename": "Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf",
+    "quant": "Q6_K",
+    "bytes": 9786035200,
+    "gib": 9.114,
+    "sha256": "6dfc308ff7000e1739e1b9a29343852ae0223e3a99b67b35572a126925614c42",
+    "uploaded_to": "kuxxnai/gemma-4-12b-qat-zbr-staging/Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf"
+  },
+  {
+    "filename": "Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf",
+    "quant": "Q8_0",
+    "bytes": 12425866240,
+    "gib": 11.5725,
+    "sha256": "94d88851c907b39b0459e2d2eb8f304b782c85c39b09fc8feb872643ad216460",
+    "uploaded_to": "kuxxnai/gemma-4-12b-qat-zbr-staging/Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf"
+  }
+]
