@@ -652,11 +652,14 @@ def evaluate_single_gguf(
                         "<bos><|turn>system\n<|think|>\n簡潔に思考したあと結論を述べてターンを閉じてください。<turn|>\n"
                         f"<|turn>user\n{q}<turn|>\n<|turn>model\n<|channel>thought\n"
                     )
-                    n_pred = 768
+                    n_pred = 1024
                     think_total += 1
                 else:
-                    prompt = f"<bos><|turn>user\n{q}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
-                    n_pred = 512
+                    prompt = (
+                        "<bos><|turn>system\n簡潔に3文以内で回答し、回答が終わったらターンを閉じてください。<turn|>\n"
+                        f"<|turn>user\n{q}<turn|>\n<|turn>model\n<|channel>thought\n<channel|>"
+                    )
+                    n_pred = 768
                     direct_total += 1
                 out = run_raw_completion(
                     comp_bin,

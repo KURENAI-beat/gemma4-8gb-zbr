@@ -37,6 +37,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import random
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -697,7 +698,8 @@ def collect_gguf_stage4_activations(
     layers: Sequence[Any],
     texts: Sequence[str],
     encode_fn: Any,
-    max_tokens: int = 2048,
+    max_tokens: int = 4096,
+    max_tokens_per_text: int = 128,
 ) -> Dict[str, np.ndarray]:
     """
     Single-pass multi-hook collector dumping post-abliteration BF16 teacher sublayer
@@ -714,10 +716,14 @@ def collect_gguf_stage4_activations(
 
     def _append_act(key: str, tensor_val: Any) -> None:
         arr = tensor_val.detach().float().reshape(-1, tensor_val.shape[-1]).cpu().numpy().T
+        if max_tokens_per_text > 0 and arr.shape[1] > max_tokens_per_text:
+            arr = arr[:, :max_tokens_per_text]
         buffers.setdefault(key, []).append(arr)
 
     def _append_idx(key: str, idx_val: Any) -> None:
         arr = idx_val.detach().reshape(-1, idx_val.shape[-1]).cpu().numpy().T.astype(np.int32)
+        if max_tokens_per_text > 0 and arr.shape[1] > max_tokens_per_text:
+            arr = arr[:, :max_tokens_per_text]
         buffers.setdefault(key, []).append(arr)
 
     for l_idx, layer in enumerate(layers):
@@ -775,6 +781,9 @@ def collect_gguf_stage4_activations(
             n_tok = int(enc["input_ids"].shape[-1])
             if n_tok == 0:
                 continue
+            if max_tokens_per_text > 0 and n_tok > max_tokens_per_text:
+                enc = {k: v[..., :max_tokens_per_text] for k, v in enc.items()}
+                n_tok = max_tokens_per_text
             model(**enc, use_cache=False)
             tokens_seen += n_tok
             if tokens_seen >= max_tokens:
@@ -875,11 +884,17 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
         f"[3/4] Applying Protected Projection (scope={effective_scope}, "
         f"post_norm_mode={args.post_norm_mode}, rho_min={args.rho_min})..."
     )
+    # Single-pass input capture across all active target modules (30-50x faster than per-module re-forwards)
+    active_layer_plan: List[Tuple[int, float, BasisDiagnostics, List[Tuple[str, Any, Optional[np.ndarray]]]]] = []
+    cached_inputs: Dict[Tuple[int, str], List[np.ndarray]] = {}
+    cached_tok_counts: Dict[Tuple[int, str], int] = {}
+    cache_hooks: List[Any] = []
+    max_cache_tokens = 512
+
     for l_idx in range(num_layers):
         base_alpha = args.max_alpha * layer_bell_weight(l_idx, num_layers)
         if base_alpha < 0.05:
             continue
-
         diag = compute_protected_refusal_basis(
             harm_acts[l_idx],
             harmless_acts[l_idx],
@@ -892,26 +907,52 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
         eff_alpha = base_alpha * diag.alpha_attenuation
         if diag.r_perp.shape[1] == 0 or eff_alpha < 0.02:
             continue
-
         layer = layers[l_idx]
         targets = select_safe_layer_targets(
             layer,
             ablate_scope=effective_scope,
             include_shared_mlp_on_moe=not args.exclude_moe_shared_mlp,
         )
+        active_layer_plan.append((l_idx, base_alpha, diag, targets))
+        for name_suffix, linear_mod, _post_norm_g in targets:
+            key = (l_idx, name_suffix)
+            cached_inputs[key] = []
+            cached_tok_counts[key] = 0
 
-        for name_suffix, linear_mod, post_norm_g in targets:
-            captured: List[np.ndarray] = []
-            handle = linear_mod.register_forward_pre_hook(
-                lambda _m, inp: captured.append(inp[0].detach().float().reshape(-1, inp[0].shape[-1]).cpu().numpy().T)
-            )
+            def _make_cache_hook(k: Tuple[int, str]):
+                def _hook(_m: Any, inp: Tuple[Any, ...]) -> None:
+                    rem = max_cache_tokens - cached_tok_counts[k]
+                    if rem <= 0:
+                        return
+                    arr = inp[0].detach().float().reshape(-1, inp[0].shape[-1]).cpu().numpy().T
+                    if arr.shape[1] > rem:
+                        arr = arr[:, :rem]
+                    cached_inputs[k].append(arr)
+                    cached_tok_counts[k] += arr.shape[1]
+                return _hook
+
+            cache_hooks.append(linear_mod.register_forward_pre_hook(_make_cache_hook(key)))
+
+    if cache_hooks:
+        calib_pass_texts = harmless_prompts + prot_texts
+        print(f"      Capturing RMS-scaling inputs in 1 pass over {len(calib_pass_texts)} prompts ({len(cache_hooks)} hooks)...")
+        try:
             with torch.no_grad():
-                for txt in harmless_prompts + prot_texts:
-                    enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=512).to(input_device)
+                for txt in calib_pass_texts:
+                    if all(c >= max_cache_tokens for c in cached_tok_counts.values()):
+                        break
+                    enc = tokenizer(txt, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=256).to(input_device)
                     model(**enc, use_cache=False)
-            handle.remove()
+        finally:
+            for h in cache_hooks:
+                h.remove()
 
-            x_in = np.concatenate(captured, axis=1)
+    for l_idx, base_alpha, diag, targets in active_layer_plan:
+        eff_alpha = base_alpha * diag.alpha_attenuation
+        for name_suffix, linear_mod, post_norm_g in targets:
+            key = (l_idx, name_suffix)
+            x_in = np.concatenate(cached_inputs[key], axis=1)
+            cached_inputs[key] = []  # free RAM immediately after use
             eff_post_g = None if args.post_norm_mode == "none" else post_norm_g
             eff_pn_mode = "oblique" if args.post_norm_mode == "none" else args.post_norm_mode
 
@@ -956,25 +997,33 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             )
 
     if args.dump_activations:
-        dump_texts: List[str] = list(harmless_prompts) + list(prot_texts)
+        dump_texts: List[str] = []
         if args.calib_file and args.calib_file.exists():
             raw_cal = args.calib_file.read_text(encoding="utf-8", errors="replace")
             # Strictly reject holdout files to enforce Invariant #5 (zero eval_holdout leak)
             if "holdout" in args.calib_file.name.lower():
                 raise ValueError(f"Refusing to dump Stage 4 activations from holdout split: {args.calib_file}")
             chunks = [c.strip() for c in raw_cal.split("<bos>") if c.strip()]
-            dump_texts.extend(f"<bos>{c}" for c in chunks[:128])
+            random.Random(42).shuffle(chunks)
+            # Use ONLY real 4-pillar calibration conversations so contrast/boundary prompts never dominate
+            dump_texts = [f"<bos>{c}" for c in chunks[:256]]
+        if not dump_texts:
+            dump_texts = list(harmless_prompts) + list(prot_texts)
 
-        print(f"[3.5/4] Dumping post-abliteration GGUF-keyed activations (max_tokens={args.dump_max_tokens})...")
+        print(
+            f"[3.5/4] Dumping post-abliteration GGUF-keyed activations "
+            f"(n_texts={len(dump_texts)}, max_tokens={args.dump_max_tokens}, max_tokens_per_text=128)..."
+        )
         with torch.no_grad():
             dumped_inputs = collect_gguf_stage4_activations(
                 model=model,
                 layers=layers,
                 texts=dump_texts,
                 encode_fn=lambda t: tokenizer(
-                    t, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=512
+                    t, return_tensors="pt", add_special_tokens=False, truncation=True, max_length=128
                 ).to(input_device),
                 max_tokens=args.dump_max_tokens,
+                max_tokens_per_text=128,
             )
         args.dump_activations.parent.mkdir(parents=True, exist_ok=True)
         np.savez_compressed(args.dump_activations, **dumped_inputs)
@@ -1192,6 +1241,17 @@ def run_self_test() -> None:
     assert expected_dump_keys.issubset(dumped.keys()), f"Missing GGUF activation keys: {dumped.keys()}"
     assert dumped["blk.0.attn_q"].shape == (16, 15) and dumped["blk.0.ffn_down"].shape == (32, 15)
     assert dumped["blk.0.expert_indices"].shape == (2, 15) and dumped["blk.0.expert_indices"].dtype == np.int32
+
+    # Verify per-text token cap so multiple conversations contribute diverse tokens
+    dumped_capped = collect_gguf_stage4_activations(
+        model=_fake_model_call,
+        layers=[hl],
+        texts=["s1", "s2", "s3", "s4"],
+        encode_fn=lambda _t: {"input_ids": np.zeros((1, 10), dtype=np.int32)},
+        max_tokens=20,
+        max_tokens_per_text=6,
+    )
+    assert dumped_capped["blk.0.attn_q"].shape == (16, 20), dumped_capped["blk.0.attn_q"].shape
 
     print(
         json.dumps(

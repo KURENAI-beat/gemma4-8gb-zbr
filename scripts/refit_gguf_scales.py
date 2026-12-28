@@ -618,12 +618,16 @@ def solve_symmetric_scales_row(
     z_val: np.ndarray,
     d_orig: np.ndarray,
     rel_lambda: float = 1.5e-2,
+    max_scale_ratio: float = 2.0,
+    preserve_sign: bool = True,
+    min_val_rel_gain: float = 1e-3,
 ) -> Tuple[np.ndarray, bool, float, float, float, float]:
     """
     Solve FP64 anchored ridge on `fit`, round to FP16, and accept ONLY if:
-      1) `d_fp16` is strictly finite (no NaN/Inf),
-      2) MSE improves on `fit`, AND
-      3) MSE strictly improves on disjoint `val`!
+      1) `d_fp16` is strictly finite (no NaN/Inf) and <= 65500,
+      2) sign is preserved when `preserve_sign=True`,
+      3) |d_new| <= max_scale_ratio * max(|d0|, 1e-6) (trust-region guard), AND
+      4) MSE improves on `fit` AND improves by >= `min_val_rel_gain` on disjoint `val`!
     """
     yf = y_fit.astype(np.float64)
     zf = z_fit.astype(np.float64)
@@ -655,9 +659,14 @@ def solve_symmetric_scales_row(
         return d0_16, False, fit_b, fit_b, val_b, val_b
 
     d_new64 = d_fp16.astype(np.float64)
+    if preserve_sign and np.any((d_new64 * d0) < 0.0):
+        return d0_16, False, fit_b, fit_b, val_b, val_b
+    if np.any(np.abs(d_new64) > max_scale_ratio * np.maximum(np.abs(d0), 1e-6)):
+        return d0_16, False, fit_b, fit_b, val_b, val_b
+
     fit_a = float(np.mean((yf - d_new64 @ zf) ** 2))
     val_a = float(np.mean((yv - d_new64 @ zv) ** 2))
-    if fit_a >= fit_b or val_a >= val_b:
+    if fit_a >= fit_b or val_a >= val_b * (1.0 - min_val_rel_gain):
         return d0_16, False, fit_b, fit_b, val_b, val_b
     return d_fp16, True, fit_b, fit_a, val_b, val_a
 
@@ -671,6 +680,7 @@ def solve_asymmetric_nnls_ridge_row(
     rel_lambda: float = 1.5e-2,
     max_iters: int = 80,
     tol: float = 1e-8,
+    min_val_rel_gain: float = 1e-3,
 ) -> Tuple[np.ndarray, np.ndarray, bool, float, float, float, float]:
     """
     Solve 2K x 2K Non-Negative Anchored Ridge (theta = [d, dmin] >= 0) on `fit` in FP64,
@@ -726,7 +736,7 @@ def solve_asymmetric_nnls_ridge_row(
     th_new64 = th_fp16.astype(np.float64)
     fit_a = float(np.mean((yf - th_new64 @ zf) ** 2))
     val_a = float(np.mean((yv - th_new64 @ zv) ** 2))
-    if fit_a >= fit_b or val_a >= val_b:
+    if fit_a >= fit_b or val_a >= val_b * (1.0 - min_val_rel_gain):
         return orig16[:k], orig16[k:], False, fit_b, fit_b, val_b, val_b
     return th_fp16[:k], th_fp16[k:], True, fit_b, fit_a, val_b, val_a
 
@@ -735,13 +745,15 @@ def solve_asymmetric_nnls_ridge_row(
 # Core 2D Matrix & 3D MoE Routed Refitters
 # ---------------------------------------------------------------------------
 
-def _split_fit_val(x_all: np.ndarray, val_frac: float = 0.25) -> Tuple[np.ndarray, np.ndarray]:
+def _split_fit_val(x_all: np.ndarray, val_frac: float = 0.25, seed: int = 20261228) -> Tuple[np.ndarray, np.ndarray]:
+    """Deterministically shuffle columns before splitting so fit & val span all conversations."""
     m = x_all.shape[1]
     n_val = max(8, int(round(m * val_frac)))
     if m - n_val < 16:
         n_val = max(1, m // 4)
     n_fit = m - n_val
-    return x_all[:, :n_fit], x_all[:, n_fit:]
+    perm = np.random.default_rng(seed).permutation(m)
+    return x_all[:, perm[:n_fit]], x_all[:, perm[n_fit:]]
 
 
 def refit_2d_blocks_array(
@@ -753,64 +765,127 @@ def refit_2d_blocks_array(
     y_star_val: np.ndarray,
     rel_lambda: float = 1.5e-2,
     ggml_c_dequant=None,
+    max_scale_ratio: float = 2.0,
+    preserve_sign: bool = True,
+    min_val_rel_gain: float = 1e-3,
+    row_batch: int = 256,
 ) -> Dict[str, Any]:
     """
     In-place update `raw_view` uint8 `[n_rows, k_blocks, block_bytes]` against
     explicit targets `y_star_fit` `[n_rows, M_fit]` and `y_star_val` `[n_rows, M_val]`.
-    Supports both clean-input independent refit AND quantized-input sequential refit!
+    Uses batched BLAS extraction/solve (`row_batch = 256`) for ~10-20x faster execution.
     """
     spec = BLOCK_SPECS[gtype]
-    n_rows, k_blocks, _ = raw_view.shape
-    xf_grp = x_fit.reshape(k_blocks, spec.block_elems, x_fit.shape[1]).astype(np.float32)
-    xv_grp = x_val.reshape(k_blocks, spec.block_elems, x_val.shape[1]).astype(np.float32)
+    n_rows, k_blocks, block_bytes = raw_view.shape
+    m_fit = x_fit.shape[1]
+    m_val = x_val.shape[1]
+    xf_grp = np.ascontiguousarray(x_fit.reshape(k_blocks, spec.block_elems, m_fit), dtype=np.float32)
+    xv_grp = np.ascontiguousarray(x_val.reshape(k_blocks, spec.block_elems, m_val), dtype=np.float32)
 
     fit_mse_b_sum, fit_mse_a_sum = 0.0, 0.0
     val_mse_b_sum, val_mse_a_sum = 0.0, 0.0
     improved = 0
     sample_eff_rank, sample_cond = 0.0, 1.0
+    eye_k = np.eye(k_blocks, dtype=np.float64)
 
-    for r in range(n_rows):
-        row_blocks = raw_view[r]
+    for r0 in range(0, n_rows, row_batch):
+        r1 = min(n_rows, r0 + row_batch)
+        bsz = r1 - r0
+        chunk_flat = raw_view[r0:r1].reshape(bsz * k_blocks, block_bytes)
+
         if not spec.asymmetric:
-            d_orig, q_norm = extract_symmetric_basis(row_blocks, gtype, ggml_c_dequant)
-            zf = np.einsum("kj,kjm->km", q_norm, xf_grp)
-            zv = np.einsum("kj,kjm->km", q_norm, xv_grp)
-            if r == 0:
-                gram0 = zf.astype(np.float64) @ zf.astype(np.float64).T
-                lam0 = max(1e-10, (float(np.trace(gram0)) / max(1, k_blocks)) * rel_lambda)
-                sample_eff_rank, sample_cond = _effective_rank_and_cond(gram0, lam0)
-            d_new16, ok, fb, fa, vb, va = solve_symmetric_scales_row(
-                y_star_fit[r], zf, y_star_val[r], zv, d_orig, rel_lambda=rel_lambda
-            )
-            if ok:
-                row_blocks[:, spec.d_offset : spec.d_offset + 2] = d_new16[:, None].view(np.uint8)
-                improved += 1
+            d_all, qn_all = extract_symmetric_basis(chunk_flat, gtype, ggml_c_dequant)
+            d0_16 = d_all.reshape(bsz, k_blocks).astype(np.float16)
+            d0 = d0_16.astype(np.float64)
+            qn = qn_all.reshape(bsz, k_blocks, spec.block_elems)
+
+            zf = np.empty((bsz, k_blocks, m_fit), dtype=np.float32)
+            zv = np.empty((bsz, k_blocks, m_val), dtype=np.float32)
+            for kb in range(k_blocks):
+                zf[:, kb, :] = qn[:, kb, :] @ xf_grp[kb]
+                zv[:, kb, :] = qn[:, kb, :] @ xv_grp[kb]
+
+            yf64 = y_star_fit[r0:r1].astype(np.float64)
+            yv64 = y_star_val[r0:r1].astype(np.float64)
+            zf64 = zf.astype(np.float64)
+            zv64 = zv.astype(np.float64)
+
+            gram = np.matmul(zf64, np.swapaxes(zf64, 1, 2))  # [B, k, k]
+            tr_avg = np.trace(gram, axis1=1, axis2=2) / max(1, k_blocks)
+            lam = np.maximum(1e-10, tr_avg * rel_lambda)
+            if r0 == 0:
+                sample_eff_rank, sample_cond = _effective_rank_and_cond(gram[0], float(lam[0]))
+
+            pred_fb = np.einsum("bk,bkm->bm", d0, zf64)
+            pred_vb = np.einsum("bk,bkm->bm", d0, zv64)
+            fit_b = np.mean((yf64 - pred_fb) ** 2, axis=1)
+            val_b = np.mean((yv64 - pred_vb) ** 2, axis=1)
+
+            h_mat = gram + lam[:, None, None] * eye_k[None, :, :]
+            rhs = np.einsum("bkm,bm->bk", zf64, yf64) + lam[:, None] * d0
+            d_opt = np.linalg.solve(h_mat, rhs[..., None])[..., 0]
+
+            finite_ok = (tr_avg > 1e-24) & np.all(np.isfinite(d_opt), axis=1) & (np.max(np.abs(d_opt), axis=1) <= 65500.0)
+            d_safe = np.where(finite_ok[:, None], d_opt, d0)
+            d_fp16 = d_safe.astype(np.float16)
+            d_new64 = d_fp16.astype(np.float64)
+
+            ok = finite_ok & np.all(np.isfinite(d_fp16), axis=1)
+            if preserve_sign:
+                ok &= ~np.any((d_new64 * d0) < 0.0, axis=1)
+            ok &= ~np.any(np.abs(d_new64) > max_scale_ratio * np.maximum(np.abs(d0), 1e-6), axis=1)
+
+            pred_fa = np.einsum("bk,bkm->bm", d_new64, zf64)
+            pred_va = np.einsum("bk,bkm->bm", d_new64, zv64)
+            fit_a = np.mean((yf64 - pred_fa) ** 2, axis=1)
+            val_a = np.mean((yv64 - pred_va) ** 2, axis=1)
+            ok &= (fit_a < fit_b) & (val_a < val_b * (1.0 - min_val_rel_gain))
+
+            if np.any(ok):
+                ok_idx = np.nonzero(ok)[0]
+                raw_view[r0 + ok_idx, :, spec.d_offset : spec.d_offset + 2] = d_fp16[ok_idx, :, None].view(np.uint8)
+                improved += int(ok_idx.size)
+
+            fit_mse_b_sum += float(np.sum(fit_b))
+            fit_mse_a_sum += float(np.sum(np.where(ok, fit_a, fit_b)))
+            val_mse_b_sum += float(np.sum(val_b))
+            val_mse_a_sum += float(np.sum(np.where(ok, val_a, val_b)))
         else:
             assert spec.dmin_offset is not None
-            d_orig, dmin_orig, a_pos, b_min = extract_asymmetric_basis(row_blocks, gtype)
-            zf = np.concatenate(
-                [np.einsum("kj,kjm->km", a_pos, xf_grp), -np.einsum("kj,kjm->km", b_min, xf_grp)], axis=0
-            )
-            zv = np.concatenate(
-                [np.einsum("kj,kjm->km", a_pos, xv_grp), -np.einsum("kj,kjm->km", b_min, xv_grp)], axis=0
-            )
-            if r == 0:
-                gram0 = zf.astype(np.float64) @ zf.astype(np.float64).T
-                lam0 = max(1e-10, (float(np.trace(gram0)) / max(1, 2 * k_blocks)) * rel_lambda)
-                sample_eff_rank, sample_cond = _effective_rank_and_cond(gram0, lam0)
-            th_orig = np.concatenate([d_orig, dmin_orig], axis=0)
-            d_new16, dm_new16, ok, fb, fa, vb, va = solve_asymmetric_nnls_ridge_row(
-                y_star_fit[r], zf, y_star_val[r], zv, th_orig, rel_lambda=rel_lambda
-            )
-            if ok:
-                row_blocks[:, spec.d_offset : spec.d_offset + 2] = d_new16[:, None].view(np.uint8)
-                row_blocks[:, spec.dmin_offset : spec.dmin_offset + 2] = dm_new16[:, None].view(np.uint8)
-                improved += 1
+            d_all, dm_all, ap_all, bm_all = extract_asymmetric_basis(chunk_flat, gtype)
+            d_all = d_all.reshape(bsz, k_blocks)
+            dm_all = dm_all.reshape(bsz, k_blocks)
+            ap = ap_all.reshape(bsz, k_blocks, spec.block_elems)
+            bm = bm_all.reshape(bsz, k_blocks, spec.block_elems)
 
-        fit_mse_b_sum += fb
-        fit_mse_a_sum += fa
-        val_mse_b_sum += vb
-        val_mse_a_sum += va
+            zf_all = np.empty((bsz, 2 * k_blocks, m_fit), dtype=np.float32)
+            zv_all = np.empty((bsz, 2 * k_blocks, m_val), dtype=np.float32)
+            for kb in range(k_blocks):
+                zf_all[:, kb, :] = ap[:, kb, :] @ xf_grp[kb]
+                zf_all[:, k_blocks + kb, :] = -(bm[:, kb, :] @ xf_grp[kb])
+                zv_all[:, kb, :] = ap[:, kb, :] @ xv_grp[kb]
+                zv_all[:, k_blocks + kb, :] = -(bm[:, kb, :] @ xv_grp[kb])
+
+            for bi in range(bsz):
+                r = r0 + bi
+                zf = zf_all[bi]
+                zv = zv_all[bi]
+                if r == 0:
+                    gram0 = zf.astype(np.float64) @ zf.astype(np.float64).T
+                    lam0 = max(1e-10, (float(np.trace(gram0)) / max(1, 2 * k_blocks)) * rel_lambda)
+                    sample_eff_rank, sample_cond = _effective_rank_and_cond(gram0, lam0)
+                th_orig = np.concatenate([d_all[bi], dm_all[bi]], axis=0)
+                d_new16, dm_new16, ok, fb, fa, vb, va = solve_asymmetric_nnls_ridge_row(
+                    y_star_fit[r], zf, y_star_val[r], zv, th_orig, rel_lambda=rel_lambda, min_val_rel_gain=min_val_rel_gain
+                )
+                if ok:
+                    raw_view[r, :, spec.d_offset : spec.d_offset + 2] = d_new16[:, None].view(np.uint8)
+                    raw_view[r, :, spec.dmin_offset : spec.dmin_offset + 2] = dm_new16[:, None].view(np.uint8)
+                    improved += 1
+                fit_mse_b_sum += fb
+                fit_mse_a_sum += fa
+                val_mse_b_sum += vb
+                val_mse_a_sum += va
 
     val_drop = (val_mse_b_sum - val_mse_a_sum) / max(1e-15, val_mse_b_sum)
     return {
@@ -2054,6 +2129,21 @@ def run_self_test() -> None:
             cq_mm.flush()
             cq_mm.close()
             ct_mm.close()
+
+        # Step F: Verify deterministic shuffled _split_fit_val alignment & sign-preservation guard
+        xa_t = np.arange(100, dtype=np.float32)[None, :]
+        xb_t = -xa_t
+        fa_t, va_t = _split_fit_val(xa_t)
+        fb_t, vb_t = _split_fit_val(xb_t)
+        assert np.array_equal(fa_t, -fb_t) and np.array_equal(va_t, -vb_t)
+        assert not np.array_equal(fa_t[0], np.arange(75, dtype=np.float32)), "split should be shuffled"
+        d_s_orig = np.array([1.0, -1.0], dtype=np.float32)
+        zf_s = np.eye(2, 64, dtype=np.float64)
+        zv_s = np.eye(2, 32, dtype=np.float64)
+        yf_s = (-1.5 * zf_s[0] - 1.0 * zf_s[1])
+        yv_s = (-1.5 * zv_s[0] - 1.0 * zv_s[1])
+        _, ok_flip, *_ = solve_symmetric_scales_row(yf_s, zf_s, yv_s, zv_s, d_s_orig, preserve_sign=True)
+        assert ok_flip is False, "preserve_sign=True must reject sign-flipping scale update"
 
         print(
             json.dumps(

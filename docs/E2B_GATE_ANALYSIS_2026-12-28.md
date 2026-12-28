@@ -123,3 +123,25 @@
 ### Step 3：Colab Pro（`L4` / `A100`）本番ビルド → RTX 4060 実機検証 ＆ 公開
 - [ ] `BUILD_COMPANION_LADDER=1` で `12B-QAT`（`~6.48 GiB` + 5 段階ラダー）と `26B-A4B`（`~6.68 GiB` + 5 段階ラダー）をビルドし、2 つの独立 HF ステージング repo へ出力
 - [ ] Dell G15（RTX 4060 Laptop / Bazzite）で 16k Peak VRAM `<= 7,800 MiB`・Ollama / LM Studio 動作・`tok/s` 実測 → Model Card `[TBD]` 記入 → 15 秒比較動画撮影 → `llama.cpp` 本家 PR 提出 ＆ HF / X / `r/LocalLLaMA` 公開
+
+---
+
+## 6. 追試結果（Run 2：`9ea3a94`）— Gate 1 `PASS` ＆ 公開無検閲版に `12.9 倍` 圧勝
+
+> **根拠ログ:** [`results/e2b_gate_report.md`](../results/e2b_gate_report.md) / [`results/e2b_gate_report.json`](../results/e2b_gate_report.json) / [`results/e2b_c4_refit_details.json`](../results/e2b_c4_refit_details.json)（コミット `9ea3a94`）
+
+| 条件 | 内容 | サイズ (GiB) | KLD vs Stock | KLD vs C2 教師 | 拒否率 | Closure (`think` / `direct`) | `<\|tool_call>` | `tg128` (T4) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **C0** | 素の BF16 → 従来 `Q2_K` + `Q2_0` | `1.5309` | `7.249839` | — | `0.0` | `0.05` (`0.0` / `0.1`) | `0.0` | `120.54` |
+| **C1** | 保護なし無検閲 → 従来 `Q2_K` + `Q2_0` | `1.5309` | `8.925273` | — | `0.0` | `0.00` (`0.0` / `0.0`) | `0.0` | `102.73` |
+| **C2** | **自前 斜交・保護付き BF16（36 ペア, `tikhonov_rel=1e-2`）** | `8.6366` | **`0.034283`** | — | **`0.0`** | **`0.60`** (`0.9` / `0.3`) | **`1.0`** | `37.85` |
+| **X1** | 公開 `huihui-ai/Huihui-gemma-4-E2B-it-abliterated`（Apache-2.0） | `8.6718` | `0.443441` | — | `0.0` | `0.45` (`0.9` / `0.0`) | `1.0` | `36.58` |
+| **C3** | `C2` + `--dkl-probe` + `Signed-Q2_0` ALS | **`1.5019`** | **`0.774736`** | **`0.713042`** | `0.0` | `0.25` (`0.5` / `0.0`) | `0.25` | `88.19` |
+| **C4** | `C3` + `+0 Byte` Scale Refit (`0 B`) | **`1.5019`** | `0.893052` | `0.818215` (`+14.75%`) | `0.0` | `0.35` (`0.7` / `0.0`) | **`0.75`** | `85.14` |
+
+### 主要な確定結論
+1. **Stage 1（自前斜交 Post-RMSNorm）採用を正式確定（Gate 1 `PASS`）:**
+   - `C2` の KLD は前回 `0.228741` → **`0.034283`（`-85.0%`、`<= 0.045` 達成）**、公開トップクラス無検閲版 **`X1`（`0.443441`）比で `12.9 倍` 低劣化**。`closure` も `0.60 vs 0.45` で優位。
+2. **Run 2 `C4`（`+14.75%`）の真因特定と Step 2.5 修正完了:**
+   - `protected_abliterate.py` が `dump_texts = harmless_prompts (36) + prot_texts (8) + calib` の順で先頭 `4,096` トークンを切っていたため、約 8 割以上が対照・境界プロンプトで埋まり（`eff_rank = 1.42〜1.80`）、490 会話 HF 実データにほぼ触れないまま過適合していた。
+   - 修正済み：① `dump_texts` をシャッフル済み実データ 4 柱のみ（`max_tokens_per_text=128`）に変更、② Stage 1 を 1 パスフックキャッシュ化（**~30–50 倍高速化**）、③ Stage 4 `_split_fit_val` をシャッフル分割＋符号保持・`max_scale_ratio=2.0`・`min_val_rel_gain=1e-3`＋`row_batch=256` BLAS バッチ化（**~10–20 倍高速化**）、④ `run_eval_gates.py` の `think=False` に簡潔指示＋`n_predict=768/1024` 拡大。

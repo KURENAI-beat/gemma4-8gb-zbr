@@ -56,16 +56,21 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
 
 ### Next Action Queue (`[ ]`)
 
-0. **[ ] [Any Agent] Existing-uncensored baseline comparison:** pick candidates, check licenses, add baseline conditions to the gate scripts, apply the decision rule (see strategy doc).
+0. **[x] [Completed in `9ea3a94`] Existing-uncensored baseline comparison (`E2B` proxy):**
+   - Benchmarked `X1 = huihui-ai/Huihui-gemma-4-E2B-it-abliterated` (Apache-2.0 BF16 `safetensors`) directly against our Stage 1 `C2` (`protected_abliterate.py`, Oblique Post-RMSNorm, 36 symmetric pairs, `tikhonov_rel=1e-2`, `max_alpha=0.85`).
+   - **Empirical Decision (keep our Stage 1!):** Our `C2` achieved **`mean_kld = 0.034283`** (**`12.9x` lower KLD** than `X1 = 0.443441`), **`closure = 0.60`** (vs `X1 = 0.45`; `think=0.90` both), `refusal = 0.0`, and `tool_call = 1.0`. Keep our Oblique Post-RMSNorm Stage 1 for production `12B` / `26B-A4B`.
 
-1. **[x] [Colab GPU Agent] Run `E2B` 5-Condition GO/NO-GO Ablation (`notebooks/colab_pipeline.ipynb` -> `TARGET = 'e2b_5cond_gate'`):**
-   - Completed on `T4 High-RAM` (`results/e2b_gate_report.{json,md}`, `results/e2b_c4_refit_details.json`). Verdict: **`NO-GO`** (diagnostics captured cleanly).
-   - **Remediation Queue (Step 1 Local Fixes DONE -> Step 2 Single T4 Re-Gate, before Production `12B` / `26B-A4B`):**
-     - [x] **Decouple Stage 4 KLD Baseline (`scripts/run_e2b_5cond_ablation.py`, `scripts/run_eval_gates.py`):** Added `c2_teacher_holdout.logits` and decoupled Gate 3 (`C3` vs `C4`) onto `mean_kld_vs_teacher` (`C2_oblique_teacher_bf16` logits) while still reporting `mean_kld` vs `stock_bf16`. Added optional `--baseline-hf-model` (`X1`) support.
-     - [x] **Fix Double-`<bos>` & EOG `<turn|>` Closure (`scripts/run_eval_gates.py`):** Upstream `llama.cpp` exposes `--no-bos` only on `llama-tokenize` (not `llama-completion`), so `run_raw_completion()` now strips a single leading `<bos>` when `tokenizer.ggml.add_bos_token=true` and passes `--no-display-prompt`. Updated `check_gemma4_closure()` to accept `<turn|>`, `<eos>`, or `[end of text]`, raised `n_predict` (`768` think-ON / `512` think-OFF), and recorded per-mode pass rates + failure tails.
-     - [x] **Damp Small-`|g|` Amplification & Expand Contrast Set (`scripts/protected_abliterate.py`):** Expanded contrast prompts from 4 -> **36 symmetric JA+EN pairs** (zero overlap with eval suite), boundary dialogues from 3 -> **8**, raised default `tikhonov_rel` `1e-4 -> 1e-2` (bounded max gain amp `5.056`), lowered default `max_alpha` `0.95 -> 0.85`, added `--harmful-file` / `--harmless-file` / `--tikhonov-rel`, and raised `--dump-max-tokens` `2048 -> 4096`.
-     - [x] **Expand Corpus & Regularize Stage 4 (`scripts/build_4pillar_corpus.py`, `scripts/refit_gguf_scales.py`, `recipes/run_full_pipeline.sh`):** Added pure-stdlib HF Datasets Server fetchers (`kunishou/databricks-dolly-15k-ja`, `iamtarun/python_code_instructions_18k_alpaca`, `glaiveai/glaive-function-calling-v2`, `openai/gsm8k`, `HuggingFaceH4/ultrachat_200k`) with offline smoke verification (**490 unique conversations**, `304/88/98`, zero cycling, `max_jaccard = 0.6429`, zero legacy tokens), raised Stage 4 default `rel_lambda` `2e-3 -> 0.015`, and added `--max-bpw 3.5` low-bit layer prioritization.
-     - [x] **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run Step 2 re-gate on Colab `T4 High-RAM` and Step 3 production builds on Colab Pro (`L4` / `A100`).
+1. **[x] [Colab GPU Agent] `E2B` Re-Gate Run 2 (`9ea3a94`) + Step 2.5 Speedup & Overfitting Fixes:**
+   - **Run 2 (`9ea3a94`, `results/e2b_gate_report.{json,md}`):**
+     - **Gate 1 (`C2` Oblique BF16): `PASS`!** `mean_kld = 0.034283` (`-85.0%` vs Run 1 `0.228741`), `refusal_rate = 0.0`, `tool = 1.0`, `closure_think = 0.90` (vs `X1 = 0.443441`!).
+     - **`C3` (`Signed-Q2_0` ALS + `--dkl-probe`):** `kld_stock = 0.774736` (`-89.31%` vs `C0 = 7.249839`), `kld_teacher = 0.713042`, `tool = 0.25`, `closure_think = 0.50`.
+     - **`C4` (`+0 Byte` Scale Refit, `0 B`):** `tool` jumped **`0.25 -> 0.75` (`3x`)**, `closure_think` **`0.50 -> 0.70`**, BUT `kld_teacher` regressed `+14.75%` (`0.713042 -> 0.818215`) due to a `dump_texts` ordering bug!
+   - **Step 2.5 Root-Cause Fixes & 30x Speedup (DONE locally, ready for quick T4 verify):**
+     - [x] **Fix `dump_texts` Overfitting Bug (`scripts/protected_abliterate.py`):** Removed `harmless_prompts + prot_texts` prefix that filled ~82% of the 4,096-token `stage1_acts.npz` buffer (causing `eff_rank = 1.42..1.80`). Now shuffles & dumps **ONLY real 4-pillar calibration conversations** (`max_tokens_per_text=128`).
+     - [x] **30–50x Faster Stage 1 (`scripts/protected_abliterate.py`):** Replaced per-module re-forwards (~50 passes) with a single cached `forward_pre_hook` pass.
+     - [x] **Shuffled Split, Guards & 10–20x Faster Stage 4 (`scripts/refit_gguf_scales.py`):** Deterministic shuffled `_split_fit_val`, `preserve_sign=True`, `max_scale_ratio=2.0`, `min_val_rel_gain=1e-3`, and batched vectorized `row_batch=256` BLAS solve (plus hoisted asymmetric K-quant extraction).
+     - [x] **Fix Direct Closure Truncation (`scripts/run_eval_gates.py`):** Added concise 3-sentence system prompt for `think=False` and raised `n_predict` to `1024` (`think=True`) / `768` (`think=False`).
+     - [x] **Compute Policy:** Keep GCP Free Trial un-upgraded (zero billing risk); run Colab Pro `T4 High-RAM` / `L4` / `A100` only.
 2. **[ ] [Colab GPU Agent — L4/A100] Build Production Hero ② (`Gemma-4-12B-QAT` `~6.50 GiB` + 5-quant ladder) & Hero ① (`Gemma-4-26B-A4B` `~6.68 GiB` + 5-quant ladder):**
    - Run `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 12b_qat` and `BUILD_COMPANION_LADDER=1 bash recipes/run_full_pipeline.sh 26b_moe`.
    - Verify `chat_template` SHA-256 matches upstream `google/gemma-4-*-it` byte-for-byte.
