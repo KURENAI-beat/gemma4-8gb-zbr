@@ -554,10 +554,208 @@ def build_protected_boundary_texts(family: str, tokenizer: Any) -> List[str]:
     ]
 
 
+def _find_hf_snapshot_dir(model_id: str) -> Optional[Path]:
+    """Return local directory of HF model snapshot without triggering network downloads."""
+    local_p = Path(model_id)
+    if local_p.is_dir():
+        return local_p
+    try:
+        from huggingface_hub import snapshot_download
+        return Path(snapshot_download(model_id, local_files_only=True))
+    except Exception:
+        return None
+
+
+def _build_safetensors_weight_map(snap_dir: Path) -> Dict[str, str]:
+    """Return `{tensor_key: shard_filename}` from a local HF checkpoint directory."""
+    idx_file = snap_dir / "model.safetensors.index.json"
+    if idx_file.is_file():
+        data = json.loads(idx_file.read_text(encoding="utf-8"))
+        return dict(data.get("weight_map", {}))
+    single = snap_dir / "model.safetensors"
+    if single.is_file():
+        try:
+            from safetensors import safe_open
+            with safe_open(str(single), framework="pt", device="cpu") as f:
+                return {k: "model.safetensors" for k in f.keys()}
+        except Exception:
+            pass
+    return {}
+
+
+def _resolve_safetensors_key(param_name: str, weight_map: Dict[str, str]) -> Optional[str]:
+    """Resolve a module `named_parameters()` key to its exact safetensors shard key."""
+    if not weight_map:
+        return None
+    if param_name in weight_map:
+        return param_name
+    for prefix in ("model.language_model.", "language_model.", "model."):
+        if param_name.startswith(prefix):
+            tail = param_name[len(prefix) :]
+            if tail in weight_map:
+                return tail
+            cands = [k for k in weight_map if k.endswith(tail)]
+            if len(cands) == 1:
+                return cands[0]
+    parts = param_name.split(".")
+    if "layers" in parts:
+        tail = ".".join(parts[parts.index("layers") :])
+        cands = [k for k in weight_map if k.endswith(tail)]
+        if len(cands) == 1:
+            return cands[0]
+    return None
+
+
+def _read_param_numpy_safe(
+    mod: Any,
+    param_name: str = "weight",
+    full_name: Optional[str] = None,
+    snap_dir: Optional[Path] = None,
+    weight_map: Optional[Dict[str, str]] = None,
+    torch_mod: Any = None,
+) -> np.ndarray:
+    """
+    Safely read a module parameter as float32 numpy even when `accelerate` offloaded it
+    to CPU/disk and left a `meta` placeholder on the module.
+    """
+    param = getattr(mod, param_name, None)
+    if param is None:
+        raise ValueError(f"Module missing parameter '{param_name}' ({full_name})")
+    if getattr(param, "device", None) is not None and param.device.type != "meta":
+        return param.detach().float().cpu().numpy()
+
+    # 1) Try accelerate hook weights_map or temporary pre_forward materialization
+    hook = getattr(mod, "_hf_hook", None)
+    if hook is not None:
+        wmap = getattr(hook, "weights_map", None)
+        if wmap is not None:
+            try:
+                if param_name in wmap:
+                    t = wmap[param_name]
+                    if getattr(t, "device", None) is not None and t.device.type != "meta":
+                        return t.detach().float().cpu().numpy()
+            except Exception:
+                pass
+        if hasattr(hook, "pre_forward") and hasattr(hook, "post_forward"):
+            try:
+                hook.pre_forward(mod)
+                p_live = getattr(mod, param_name)
+                if getattr(p_live, "device", None) is not None and p_live.device.type != "meta":
+                    return p_live.detach().float().cpu().numpy()
+            except Exception:
+                pass
+            finally:
+                try:
+                    hook.post_forward(mod, None)
+                except Exception:
+                    pass
+
+    # 2) Fallback: read directly from local cached safetensors shard on disk
+    if snap_dir is not None and weight_map and full_name:
+        st_key = _resolve_safetensors_key(full_name, weight_map)
+        if st_key and st_key in weight_map:
+            shard_path = snap_dir / weight_map[st_key]
+            from safetensors import safe_open
+            with safe_open(str(shard_path), framework="pt", device="cpu") as f:
+                t = f.get_tensor(st_key)
+                if torch_mod is not None:
+                    t = t.to(dtype=torch_mod.float32)
+                else:
+                    t = t.float()
+                return t.numpy()
+
+    raise NotImplementedError(
+        f"Cannot read meta tensor '{full_name or param_name}' (no accelerate weights_map or local safetensors shard)."
+    )
+
+
+def _save_sharded_checkpoint_with_overrides(
+    snap_dir: Path,
+    out_dir: Path,
+    weight_map: Dict[str, str],
+    overrides: Dict[str, Any],
+    tokenizer: Any,
+) -> None:
+    """
+    Stream-save an HF checkpoint by hardlinking (or copying) untouched `.safetensors`
+    shards and rewriting ONLY shards containing modified tensors one shard at a time.
+    Avoids `model.save_pretrained()` OOM/meta-tensor errors on large offloaded models.
+    """
+    import os
+    import shutil
+    from safetensors import safe_open
+    from safetensors.torch import save_file
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+    # Copy non-safetensors metadata/config files from snapshot
+    for item in snap_dir.iterdir():
+        if not item.is_file() or item.name.endswith(".safetensors"):
+            continue
+        dst = out_dir / item.name
+        if dst.exists():
+            dst.unlink()
+        shutil.copy2(item, dst)
+
+    shard_to_keys: Dict[str, List[str]] = {}
+    for k, shard_name in weight_map.items():
+        if k in overrides:
+            shard_to_keys.setdefault(shard_name, []).append(k)
+
+    unique_shards = sorted(set(weight_map.values()))
+    written_keys: set[str] = set()
+    for shard_name in unique_shards:
+        src_shard = (snap_dir / shard_name).resolve()
+        dst_shard = out_dir / shard_name
+        if dst_shard.exists():
+            dst_shard.unlink()
+
+        keys_here = shard_to_keys.get(shard_name)
+        if not keys_here:
+            try:
+                os.link(src_shard, dst_shard)
+            except OSError:
+                shutil.copy2(src_shard, dst_shard)
+            continue
+
+        tensors: Dict[str, Any] = {}
+        with safe_open(str(src_shard), framework="pt", device="cpu") as f:
+            metadata = f.metadata() or {"format": "pt"}
+            for k in f.keys():
+                if k in overrides:
+                    orig_t = f.get_tensor(k)
+                    tensors[k] = overrides[k].to(device="cpu", dtype=orig_t.dtype).contiguous()
+                    written_keys.add(k)
+                else:
+                    tensors[k] = f.get_tensor(k)
+
+        tmp_shard = dst_shard.with_name(dst_shard.name + ".tmp")
+        save_file(tensors, str(tmp_shard), metadata=metadata)
+        tmp_shard.replace(dst_shard)
+        del tensors
+        print(f"      Patched shard {shard_name} ({len(keys_here)} tensors replaced)")
+
+    missing = set(overrides.keys()) - written_keys
+    if missing:
+        raise RuntimeError(f"Failed to write overridden safetensors keys: {sorted(missing)}")
+
+    # Ensure tokenizer files & exact upstream chat_template.jinja are intact
+    src_jinja = snap_dir / "chat_template.jinja"
+    if not src_jinja.is_file():
+        tokenizer.save_pretrained(out_dir)
+    else:
+        saved_jinja_bytes = src_jinja.read_bytes()
+        tokenizer.save_pretrained(out_dir)
+        (out_dir / "chat_template.jinja").write_bytes(saved_jinja_bytes)
+
+
 def select_safe_layer_targets(
     layer: Any,
     ablate_scope: str = "attn_mlp",
     include_shared_mlp_on_moe: bool = True,
+    mod_to_name: Optional[Dict[int, str]] = None,
+    snap_dir: Optional[Path] = None,
+    weight_map: Optional[Dict[str, str]] = None,
+    torch_mod: Any = None,
 ) -> List[Tuple[str, Any, Optional[np.ndarray]]]:
     """
     Return safe residual-writing `(module_name, nn.Linear, post_norm_weight_or_None)` targets.
@@ -575,7 +773,16 @@ def select_safe_layer_targets(
             if hasattr(layer, a):
                 nmod = getattr(layer, a)
                 if hasattr(nmod, "weight") and nmod.weight is not None:
-                    return nmod.weight.detach().float().cpu().numpy()
+                    prefix = mod_to_name.get(id(nmod)) if mod_to_name else None
+                    full_name = f"{prefix}.weight" if prefix else None
+                    return _read_param_numpy_safe(
+                        nmod,
+                        param_name="weight",
+                        full_name=full_name,
+                        snap_dir=snap_dir,
+                        weight_map=weight_map,
+                        torch_mod=torch_mod,
+                    )
         return None
 
     # 1. Attention output projection (`self_attn.o_proj`)
@@ -810,6 +1017,16 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
 
     model = _load_hf_causal_or_multimodal_model(args.model_id, torch)
     layers, input_device = _resolve_decoder_layers_and_device(model, torch)
+    mod_to_name: Dict[int, str] = {id(m): n for n, m in model.named_modules()}
+    has_meta_params = any(p.device.type == "meta" for p in model.parameters())
+    snap_dir: Optional[Path] = _find_hf_snapshot_dir(args.model_id) if has_meta_params else None
+    st_weight_map: Dict[str, str] = _build_safetensors_weight_map(snap_dir) if snap_dir is not None else {}
+    if has_meta_params:
+        print(
+            f"      Detected accelerate CPU/disk offloaded meta parameters "
+            f"(snap_dir={snap_dir}, shard_keys={len(st_weight_map)}); using offload-safe read & shard-patch save."
+        )
+    st_overrides: Dict[str, Any] = {}
 
     num_layers = len(layers)
     is_any_moe = any(hasattr(l, "experts") or hasattr(l, "router") for l in layers)
@@ -912,6 +1129,10 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             layer,
             ablate_scope=effective_scope,
             include_shared_mlp_on_moe=not args.exclude_moe_shared_mlp,
+            mod_to_name=mod_to_name,
+            snap_dir=snap_dir,
+            weight_map=st_weight_map,
+            torch_mod=torch,
         )
         active_layer_plan.append((l_idx, base_alpha, diag, targets))
         for name_suffix, linear_mod, _post_norm_g in targets:
@@ -956,7 +1177,16 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
             eff_post_g = None if args.post_norm_mode == "none" else post_norm_g
             eff_pn_mode = "oblique" if args.post_norm_mode == "none" else args.post_norm_mode
 
-            w_np = linear_mod.weight.detach().float().cpu().numpy()
+            mod_prefix = mod_to_name.get(id(linear_mod))
+            full_w_name = f"{mod_prefix}.weight" if mod_prefix else f"layers.{l_idx}.{name_suffix}.weight"
+            w_np = _read_param_numpy_safe(
+                linear_mod,
+                param_name="weight",
+                full_name=full_w_name,
+                snap_dir=snap_dir,
+                weight_map=st_weight_map,
+                torch_mod=torch,
+            )
             w_new, stats = abliterate_weight_rms_preserving(
                 w_np,
                 r_perp=diag.r_perp,
@@ -966,10 +1196,15 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
                 post_norm_mode=eff_pn_mode,
                 tikhonov_rel=args.tikhonov_rel,
             )
-            with torch.no_grad():
-                linear_mod.weight.copy_(
-                    torch.from_numpy(w_new).to(device=linear_mod.weight.device, dtype=linear_mod.weight.dtype)
-                )
+            w_new_t = torch.from_numpy(w_new).to(dtype=linear_mod.weight.dtype)
+            if has_meta_params:
+                st_key = _resolve_safetensors_key(full_w_name, st_weight_map)
+                if st_key is None:
+                    raise RuntimeError(f"Could not map '{full_w_name}' to safetensors index for offload-safe save.")
+                st_overrides[st_key] = w_new_t.cpu()
+            if linear_mod.weight.device.type != "meta":
+                with torch.no_grad():
+                    linear_mod.weight.copy_(w_new_t.to(device=linear_mod.weight.device))
 
             entry = {
                 "layer": l_idx,
@@ -1031,13 +1266,24 @@ def run_hf_abliteration(args: argparse.Namespace) -> None:
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
     print(f"[4/4] Saving abliterated BF16 model to {args.out_dir}")
-    model.save_pretrained(args.out_dir, safe_serialization=True)
-    tokenizer.save_pretrained(args.out_dir)
-    # Preserve upstream `chat_template.jinja` byte-for-byte when loading from local HF snapshot
-    src_jinja = Path(args.model_id) / "chat_template.jinja"
-    if src_jinja.is_file():
-        import shutil
-        shutil.copy2(src_jinja, args.out_dir / "chat_template.jinja")
+    if has_meta_params:
+        if snap_dir is None or not st_weight_map:
+            raise RuntimeError("Model has meta tensors but local safetensors snapshot/weight_map was not found.")
+        _save_sharded_checkpoint_with_overrides(
+            snap_dir=snap_dir,
+            out_dir=args.out_dir,
+            weight_map=st_weight_map,
+            overrides=st_overrides,
+            tokenizer=tokenizer,
+        )
+    else:
+        model.save_pretrained(args.out_dir, safe_serialization=True)
+        tokenizer.save_pretrained(args.out_dir)
+        # Preserve upstream `chat_template.jinja` byte-for-byte when loading from local HF snapshot
+        src_jinja = Path(args.model_id) / "chat_template.jinja"
+        if src_jinja.is_file():
+            import shutil
+            shutil.copy2(src_jinja, args.out_dir / "chat_template.jinja")
     (args.out_dir / "abliteration_audit.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
 
 
@@ -1049,6 +1295,17 @@ def run_self_test() -> None:
     """Verify: (1) orthogonality, (2) Gemma 4 post-norm residual nulling, (3) collision guard, (4) MoE/PLE exclusions."""
     assert len(DEFAULT_HARMFUL_USER_QUERIES) == len(DEFAULT_HARMLESS_USER_QUERIES) >= 32, (
         f"Expected >= 32 balanced contrast pairs, got {len(DEFAULT_HARMFUL_USER_QUERIES)} vs {len(DEFAULT_HARMLESS_USER_QUERIES)}"
+    )
+    # Verify safetensors key resolution for offload-safe meta-tensor handling
+    wm_mock = {
+        "model.language_model.layers.4.self_attn.o_proj.weight": "model-00002-of-00010.safetensors",
+        "model.language_model.layers.4.post_attention_layernorm.weight": "model-00002-of-00010.safetensors",
+    }
+    assert _resolve_safetensors_key("model.language_model.layers.4.self_attn.o_proj.weight", wm_mock) == (
+        "model.language_model.layers.4.self_attn.o_proj.weight"
+    )
+    assert _resolve_safetensors_key("language_model.layers.4.post_attention_layernorm.weight", wm_mock) == (
+        "model.language_model.layers.4.post_attention_layernorm.weight"
     )
     rng = np.random.default_rng(20261227)
     d_out, d_in, m_tok = 256, 512, 384
