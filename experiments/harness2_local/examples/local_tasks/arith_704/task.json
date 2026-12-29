@@ -1,0 +1,5 @@
+{
+  "id": "arith_704",
+  "domain": "reasoning",
+  "prompt": "Compute the exact quotient and remainder of 704 divided by 256, and of 704 divided by 64. State clearly which divisor divides 704 evenly."
+}

@@ -1,0 +1,5 @@
+{
+  "id": "vram_budget",
+  "domain": "reasoning",
+  "prompt": "An RTX 4060 Laptop GPU has 8188 MiB total VRAM. After loading a 6.68 GiB model (use 1 GiB = 1024 MiB, round model MiB to nearest integer), a 306 MiB KV cache, and a 512 MiB compute buffer, how many MiB of VRAM remain free? Show the model MiB and remaining MiB clearly."
+}

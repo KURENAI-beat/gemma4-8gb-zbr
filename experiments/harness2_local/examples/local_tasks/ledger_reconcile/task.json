@@ -1,0 +1,5 @@
+{
+  "id": "ledger_reconcile",
+  "domain": "accounting",
+  "prompt": "Sum every signed amount in ledger.csv (including negative credits). Return `Total: <value>` with exactly two decimal places."
+}

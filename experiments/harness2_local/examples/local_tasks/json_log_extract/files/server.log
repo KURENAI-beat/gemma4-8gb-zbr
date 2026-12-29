@@ -1,0 +1,8 @@
+2026-12-29T10:00:01Z POST /v1/chat/completions status=200 ms=420
+2026-12-29T10:00:05Z POST /v1/chat/completions status=500 ms=15
+2026-12-29T10:00:09Z GET /v1/models status=200 ms=3
+2026-12-29T10:00:12Z POST /v1/embeddings status=500 ms=21
+2026-12-29T10:00:15Z POST /v1/chat/completions status=500 ms=18
+2026-12-29T10:00:20Z POST /v1/chat/completions status=200 ms=380
+2026-12-29T10:00:25Z POST /v1/embeddings status=200 ms=55
+2026-12-29T10:00:30Z POST /v1/chat/completions status=500 ms=12

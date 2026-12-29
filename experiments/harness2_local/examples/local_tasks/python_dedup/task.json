@@ -1,0 +1,5 @@
+{
+  "id": "python_dedup",
+  "domain": "coding",
+  "prompt": "Write a Python file `solution.py` defining `dedup_and_count(xs)` that returns `(unique_in_order, counts_dict)`. Test it with `run_python` on `[3, 1, 3, 2, 1, 3]` and finish with the test output."
+}

@@ -1,0 +1,5 @@
+{
+  "id": "json_log_extract",
+  "domain": "structured",
+  "prompt": "Inspect `server.log`, count how many requests returned HTTP status 500, identify the endpoint with the most 500 errors, and write `report.json` with keys `error_500_count` (int) and `top_endpoint` (string). Then call `finish` with the JSON contents."
+}
