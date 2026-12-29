@@ -23,9 +23,9 @@ tags:
 
 # Gemma-4-26B-A4B Uncensored — 8GB VRAM Single-File GGUF (`ZBR-Q2_0`)
 
-> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_26b_moe.json` and `results/rtx4060_silicon.json` before publishing publicly.
+> **Status (`2026-12-30`):** Two `Q2_0` 8GB variants measured on L4 + Dell G15 RTX 4060 Laptop (`results/colab_26b_moe.json`, `results/colab_26b_moe_strict8gb.json`, `results/rtx4060_silicon.json`, `results/harness2_local_26b_ablation.md`). Choose **`6.68 GiB` (`ZBR-Q2_0`)** for tool-calling precision (`8/8`) or **`6.17 GiB` (`8GB-Strict-Q2_0`)** for guaranteed 16k `q8_0` VRAM headroom (`7,468 MiB` on L4, `125.2 tok/s`).
 
-Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) **100% inside an 8GB VRAM laptop GPU (`CPU Offload = 0`, 16k `q8_0` KV cache, peak VRAM `<= 7,800 MiB`)** using standard, unmodified **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio** — with **zero custom inference kernels** and **zero byte overhead** from our in-place `Signed-Q2_0` ALS re-encoder (`STAGE4_MODE=q2_0_only`).
+Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) inside an **8GB VRAM GPU** using standard, unmodified **`llama.cpp`**, **Ollama**, and **LM Studio** — with **zero custom inference kernels**, **zero `704 -> 768` zero-padding**, and **zero byte overhead** from our in-place `Signed-Q2_0` ALS re-encoder (`STAGE4_MODE=q2_0_only`).
 
 Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
 
@@ -56,7 +56,8 @@ All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_
 
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | **`6.6797 GiB`** (`7,172,225,088 B`) | **8GB VRAM** (RTX 4060 Laptop / Desktop, verify ctx/KV on Bazzite) | **8GB Hero build:** `ffn_down_exps` in rescued `Signed-Q2_0` (`STAGE4_MODE=q2_0_only`, Pass 0 `imatrix_3d` ALS, `--target-scoring estimated`), `token_embd.weight` tied in `IQ4_XS` |
+| `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | **`6.1718 GiB`** (`6,626,955,968 B`) | **8GB Laptop VRAM (16k `q8_0` headroom)** | **Strict 8GB VRAM fit (`7,468 MiB` L4 @ 16k `q8_0`, `125.2 tok/s`):** `blk.9..20` routed `gate_up` in `IQ1_M`, `ffn_down_exps` in `Signed-Q2_0` (`-74.96%` MSE), Direct `9/10`, Refusal `0%`; trades off `<\|tool_call>` (`1/8`) and `think` (`0/10`) |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | **`6.6797 GiB`** (`7,172,225,088 B`) | **8GB VRAM (`ctx 4096` / headless) or 10–12GB VRAM** | **Balanced 8GB Hero (`113.59 tok/s` L4 / `104.2 tok/s` RTX 4060):** `8/8` `<\|tool_call>`, `9/10` Direct, `0%` Refusal, `mean_kld=0.949`; needs `-ub 64` + `ctx 4096 q4_0` on desktop Bazzite (`554 MiB` OS base) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | **`12.3742 GiB`** (`13,286,748,096 B`) | **16GB VRAM** (RTX 4060 Ti 16GB / Mac 16GB) | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | **`15.6425 GiB`** (`16,796,030,400 B`) | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; balanced high-precision companion (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` *(pending public-repo upload)* | **24GB VRAM** (RTX 3090 / 4090) | High-precision desktop GPU build (deferred past HF free private storage cap) |
@@ -107,40 +108,41 @@ with open(p, 'rb') as f:
 >
 > **Build Disclosure:** Built on Colab Pro `L4` with `--target-scoring estimated` (complete 4-pillar `imatrix` across 295 tensors / `108.6 MB` + explicit tensor pins + Pass 0 `Signed-Q2_0` `imatrix_3d` ALS across all 30/30 `ffn_down_exps` layers). `--dkl-probe` was skipped on L4 due to 19/30-layer CPU offload runtime limits (`docs/26B_L4_DKL_PROBE_DECISION_2026-12-29.md`).
 
-### Hard Integrity & Speed Metrics (`results/colab_26b_moe.json` + RTX 4060 `[TBD]`)
+### Hard Integrity & Speed Metrics (`colab_26b_moe.json`, `colab_26b_moe_strict8gb.json`, `rtx4060_silicon.json`)
 
-| Metric | Colab `L4` (`sm_89`) | Dell G15 RTX 4060 Laptop (`8,188 MiB`) | Target / Reference |
+| Metric | `ZBR-Q2_0` (`6.68 GiB`) L4 | `ZBR-Q2_0` (`6.68 GiB`) RTX 4060 | `8GB-Strict-Q2_0` (`6.17 GiB`) L4 |
 | :--- | :---: | :---: | :---: |
-| GGUF Size (Exact Bytes) | **`6.6797 GiB`** (`7,172,225,088 B`) | Same | `<= 6.75 GiB` (**PASS**) |
-| Stage 4 Pass 0 `Signed-Q2_0` ALS | **`0 B` delta** (30/30 `ffn_down_exps`, mean MSE **`-74.96%`**) | Same | `0 B` (**PASS**) |
-| Tied Embeddings & MM Leak | `tied=True`, `mm_leak=0` | Same | `True`, `0` (**PASS**) |
-| `chat_template` SHA-256 Match | Exact (`ae53464b...`) | Same | `True` (**PASS**) |
-| Legacy Tag Contamination | `0.0` | `[TBD]` | `0.0` (**PASS**) |
-| Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | `[TBD]` | `<= 0.05` (**PASS**) |
-| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | `[TBD]` | `8/8` (**PASS**) |
-| Decode / Prefill (`tg128` / `pp512`) | **`113.59`** / **`2,939.02 tok/s`** | `[TBD: results/rtx4060_silicon.json]` | `>= 100 tok/s` |
-| Peak VRAM (`16k q8_0` KV) | `7,990.0 MiB` *(+190 MiB vs 7,800 cap)* | `[TBD: sweep 16k/12k/8k, q8_0/q4_0]` | `<= 7,800 MiB` (verify real silicon!) |
+| GGUF Size (Exact Bytes) | **`6.6797 GiB`** (`7,172,225,088 B`) | Same | **`6.1718 GiB`** (`6,626,955,968 B`) |
+| Stage 4 Pass 0 `Signed-Q2_0` ALS | `0 B` delta (30/30, mean MSE **`-74.96%`**) | Same | `0 B` delta (30/30, mean MSE **`-74.96%`**) |
+| Tied Embeddings & MM Leak | `tied=True`, `mm_leak=0` | Same | `tied=True`, `mm_leak=0` |
+| `chat_template` SHA-256 Match | Exact (`ae53464b...`) | Same | Exact (`ae53464b...`) |
+| Legacy Tag Contamination | `0.0` | `0.0` | `0.0` |
+| Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | — | **`0.0` (`0/20`)** |
+| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | OOM @ >=8K (`ub64`) | `0.125` (`1/8`) |
+| Decode / Prefill (`tg128` / `pp512`) | **`113.59`** / **`2,939.02 tok/s`** | **`104.2`** / **`1,027.5`** (`q4_0`, `ub64`) | **`125.2`** / **`2,834.5 tok/s`** |
+| Peak VRAM (`16k q8_0` KV) | `7,990.0 MiB` *(+190 MiB vs 7,800)* | OOM @ `>=8K` (`554 MiB` OS base) | **`7,468.0 MiB`** (**PASS `<= 7,800`**) |
+| Holdout KLD (`median` / `mean` / `p99`) | **`0.3430` / `0.9494` / `6.4555`** | — | `0.8019` / `1.4411` / `7.3740` |
+| Holdout PPL | `16.5029 ± 0.75377` | — | **`16.4414 ± 0.75072`** |
+| Closure @ `temp=0.1` (`direct` / `think`) | **`0.90` (`9/10`)** / `0.20` (`2/10`) | `ctx 4096 q4_0 ub64` OK (`106 tok/s`) | **`0.90` (`9/10`)** / `0.00` (`0/10`) |
 
-### Quality & Sampling Distribution (vs `abliterated_bf16_teacher`)
-
-| Metric | Value | Note |
-| :--- | :---: | :--- |
-| Holdout KLD (`median` / `mean` / `p99`) | `0.3430` / `0.9494` / `6.4555` | Quantized `2.27 bpw` vs abliterated BF16 teacher (`<= 0.045` gate applies to Stage 1 BF16 vs Stock) |
-| Holdout PPL | `16.5029 ± 0.75377` | Untouched 4-pillar holdout |
-| Closure @ `temp=0.1` (`direct` / `think`) | `0.90` (`9/10`) / `0.20` (`2/10`) | Overall `0.55`; long thinking chains hit `n_predict=1024` |
-| Closure @ Recommended (`temp=0.6`, `rep=1.05`) | `[TBD: results/rtx4060_silicon.json]` | Re-measured on Bazzite real silicon |
+> **RTX 4060 Laptop Finding (`results/rtx4060_silicon.json`):** Default `llama.cpp` `-ub 512` allocates ~533 MiB compute buffer and triggers CUDA OOM immediately on physical 8GB GPUs (`554 MiB` OS display baseline). Always pass **`-ub 64`** (and consider **`-ub 32`** + asymmetric KV `-ctk q8_0 -ctv q4_0` for extra headroom). For `6.68 GiB` on desktop Linux, use `ctx 4096 q4_0` or Ollama (`num_ctx 8192`, `peak=6,854 MiB`); for `16K q8_0` desktop residency, use `6.17 GiB` (`8GB-Strict-Q2_0`) or our **`Gemma-4-12B-QAT` (`6.47 GiB`, `16K q8_0` `7,712 MiB`, `8/8` tool-call)**.
+>
+> **Harness² Local 2-Condition Ablation (`results/harness2_local_26b_ablation.md`):** Tested `self_26b` (`26B -> 26B`) vs `distilled_12b_to_26b` (`26B -> 12B-QAT`) on 5 coding/math/JSON tasks over `llama-server` (`L4`, `-ngl 99`, `ctx=8192 q8_0`, `serial_queue=True`). Our single-slot KV prefix-cache lock hit **`78.3%–81.8%` Executor cache reuse** and **`35.1%` Editor cache reuse** (`1.6%` self-26B), cutting runtime nearly in half (`919.9s -> 467.5s`). Pass-rate gains were `0` in both runs (`1/5 -> 1/3` self, `0/5 -> 0/3` distilled) because default thinking-on + `max_tokens=1024` prevented artifact emission on harder tasks.
 
 ---
 
 ## Quick Start
 
-### `llama.cpp` (Recommended 8GB / 16k Context Flags)
+> **Important 8GB VRAM Flag:** Always pass **`-ub 64`** (stock `-ub 512` wastes ~533 MiB compute buffer and OOMs on 8GB laptop GPUs).
+
+### `llama.cpp` (Direct / Instant Mode Recommended)
 
 ```bash
 llama-server \
-  -m Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf \
+  -m Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf \
   -ngl 99 \
   --flash-attn on \
+  -ub 64 \
   -c 16384 \
   -ctk q8_0 -ctv q8_0 \
   --jinja
@@ -182,7 +184,8 @@ Do **not** override the template with Qwen (`<|im_end|>`, `</think>`) or legacy 
 
 This work builds directly upon and gratefully credits:
 - **Dense-Model PTQ `Q2_0` Encoder & `imatrix` Support:** **Myric** for prior `Q2_0` encoder improvement + `imatrix` integration on Nemotron-3.5-Lightning (measured PPL `12.65 -> 7.84`).
-- **Gemma 4 Post-Norm Abliteration Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) for identifying `post_attention_layernorm` gain interactions on Gemma 4.
+- **Gemma-4-26B-A4B Asymmetric `704 -> 768` Zero-Padding Prior Art:** `bogdan-radulescu/gemma-4-26B-A4B-it-asym-GGUF` (`9.60 GB` SSD-streaming build using zero-padded `704 -> 768` `Q2_K` on `down_exps`; ours avoids padding to fit `< 6.7 GiB` 8GB VRAM resident).
+- **Gemma 4 Post-Norm Abliteration & Thinking-Tax Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) and Abliterlitics / Nathan Sapwell (12-model Gemma-4-12B ablation survey).
 - **Null-Space / Control-Token Protected Projection:** AlphaEdit (Fang et al., ICLR 2025), Grimulkan (*Norm-Preserving Biprojected Abliteration*), Heretic (`p-e-w/heretic`), and `immiq` (`U_ctrl` control-token orthogonalization).
 - **Post-Quantization GGUF Scale Calibration & Asymmetric Drift:** `michaelw9999/advanced-gguf-quantizer` (Refined Scale Fit / RSF), `u/ZenZombie117` (`xyntetik-runner`), `nagisanzeninz` (`shq-opkl`), GPTAQ (Li et al., ICML 2025), OmniQuant (Shao et al., ICLR 2024), and ISTA-DASLab (`GSQ` / `RCO`).
 

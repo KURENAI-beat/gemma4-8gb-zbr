@@ -1,0 +1,167 @@
+{
+  "executor_model": "gemma-4-26b-a4b-8gb-zbr",
+  "editor_model": "gemma-4-12b-qat-8gb-zbr",
+  "k": 1,
+  "mode": "sequential",
+  "done": 0,
+  "failed": 5,
+  "execution_count": 14,
+  "editor_calls": 9,
+  "recovered_tool_calls": 0,
+  "executor_stats": {
+    "requests": 22,
+    "prompt_tokens": 11893,
+    "cached_tokens": 9316,
+    "completion_tokens": 14200,
+    "cache_hit_rate": 0.7833,
+    "total_wall_s": 169.614,
+    "serial_queue": true
+  },
+  "editor_stats": {
+    "requests": 9,
+    "prompt_tokens": 37181,
+    "cached_tokens": 13042,
+    "completion_tokens": 9216,
+    "cache_hit_rate": 0.3508,
+    "total_wall_s": 426.367,
+    "serial_queue": true
+  },
+  "domains": [
+    {
+      "domain": "accounting",
+      "n_tasks": 1,
+      "seed": null,
+      "done": 0,
+      "failed": 1,
+      "tasks": [
+        {
+          "task": "ledger_reconcile",
+          "status": "base-failed",
+          "error": "no base rollout produced anything",
+          "library_entries_before": {
+            "seq": 0
+          }
+        }
+      ]
+    },
+    {
+      "domain": "coding",
+      "n_tasks": 1,
+      "seed": null,
+      "done": 0,
+      "failed": 1,
+      "tasks": [
+        {
+          "task": "python_dedup",
+          "status": "partial",
+          "error": "seq: selection failed: no candidate produced an artifact (finals-only pool has no base fallback)",
+          "library_entries_before": {
+            "seq": 0
+          }
+        }
+      ]
+    },
+    {
+      "domain": "reasoning",
+      "n_tasks": 2,
+      "seed": null,
+      "done": 0,
+      "failed": 2,
+      "tasks": [
+        {
+          "task": "arith_704",
+          "status": "partial",
+          "error": "seq: selection failed: no candidate produced an artifact (finals-only pool has no base fallback)",
+          "library_entries_before": {
+            "seq": 0
+          }
+        },
+        {
+          "task": "vram_budget",
+          "status": "partial",
+          "error": "seq: selection failed: no candidate produced an artifact (finals-only pool has no base fallback)",
+          "library_entries_before": {
+            "seq": 0
+          }
+        }
+      ]
+    },
+    {
+      "domain": "structured",
+      "n_tasks": 1,
+      "seed": null,
+      "done": 0,
+      "failed": 1,
+      "tasks": [
+        {
+          "task": "json_log_extract",
+          "status": "base-failed",
+          "error": "no base rollout produced anything",
+          "library_entries_before": {
+            "seq": 0
+          }
+        }
+      ]
+    }
+  ],
+  "verifier_before_after": {
+    "arith_704": {
+      "base": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "arith_704 ok=False",
+        "stderr": ""
+      },
+      "final": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "arith_704 ok=False",
+        "stderr": ""
+      }
+    },
+    "json_log_extract": {
+      "base": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "missing report.json",
+        "stderr": ""
+      }
+    },
+    "ledger_reconcile": {
+      "base": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "ledger_reconcile ok=False",
+        "stderr": ""
+      }
+    },
+    "python_dedup": {
+      "base": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "missing solution.py",
+        "stderr": ""
+      },
+      "final": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "missing solution.py",
+        "stderr": ""
+      }
+    },
+    "vram_budget": {
+      "base": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "vram_budget ok=False",
+        "stderr": ""
+      },
+      "final": {
+        "passed": false,
+        "exit_code": 1,
+        "stdout": "vram_budget ok=False",
+        "stderr": ""
+      }
+    }
+  }
+}

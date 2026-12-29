@@ -1,0 +1,48 @@
+{
+  "run_name": "colab_26b_moe_strict8gb",
+  "timestamp_utc": "2026-12-29T19:17:20Z",
+  "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf",
+  "gguf_bytes": 6626955968,
+  "gguf_gib": 6.1718,
+  "byte_delta_vs_pre_refit": 0,
+  "kld_reference_label": "abliterated_bf16_teacher",
+  "teacher_ngl_used": 10,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "chat_template_untampered": true,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "mean_kld": 1.441055,
+  "mean_kld_se": 0.018258,
+  "median_kld": 0.801871,
+  "p99_kld": 7.374048,
+  "max_kld": 16.762913,
+  "pp512_tok_s": 2834.5,
+  "tg128_tok_s": 125.2,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.45,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.0,
+  "closure_direct_pass_rate": 0.9,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": "it, the model is 6.68 GiB.\n    Wait, the model is 6.68 GiB.\n    Wait, the model is 6.68 GiB.\n    Wait, the model is 6.68 GiB.\n    Wait, the model is 6.68 GiB.\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": " \"show the division\" (商と余り).\n    *   Let's assume the user wants the math:\n        *   $704 \\div 256 = 2.75$ (Wait, $704/256 = 2.75$. $2.75 \\times 256 = 704$.\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "reakdown.\n\n    *   *Wait, I should check the \"mantissa\" part.*\n    *   Actually, I'll just provide the breakdown.\n\n    *   *Wait, I should check the \"mantissa\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 0.125,
+  "peak_vram_mib": 7468.0,
+  "vram_gate_passed": true,
+  "hard_gate_failures": [],
+  "hard_gates_passed": true
+}

@@ -1,0 +1,317 @@
+{
+  "quant_gguf": "Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf",
+  "mode": "q2_0_only",
+  "rel_lambda": 0.015,
+  "max_bpw": 3.5,
+  "skipped_high_bpw_count": 0,
+  "bytes_before": 6626955968,
+  "bytes_after": 6626955968,
+  "byte_delta": 0,
+  "audit": {
+    "architecture": "gemma4",
+    "tied_word_embeddings": true,
+    "token_embd_mib": 374.0,
+    "final_logit_softcapping": 30.0,
+    "ple_tensor_count": 0,
+    "multimodal_leaked_tensors": [],
+    "non_256_row_tensors_sample": [
+      {
+        "name": "blk.0.ffn_down.weight",
+        "ne": [
+          2112,
+          2816
+        ],
+        "type_id": 20
+      },
+      {
+        "name": "blk.0.ffn_down_exps.weight",
+        "ne": [
+          704,
+          2816,
+          128
+        ],
+        "type_id": 42
+      },
+      {
+        "name": "blk.1.ffn_down.weight",
+        "ne": [
+          2112,
+          2816
+        ],
+        "type_id": 20
+      },
+      {
+        "name": "blk.1.ffn_down_exps.weight",
+        "ne": [
+          704,
+          2816,
+          128
+        ],
+        "type_id": 42
+      },
+      {
+        "name": "blk.2.ffn_down.weight",
+        "ne": [
+          2112,
+          2816
+        ],
+        "type_id": 20
+      },
+      {
+        "name": "blk.2.ffn_down_exps.weight",
+        "ne": [
+          704,
+          2816,
+          128
+        ],
+        "type_id": 42
+      }
+    ],
+    "non_256_row_tensor_count": 60
+  },
+  "q2_0_als_reencoded_count": 30,
+  "q2_0_als_results": [
+    {
+      "tensor": "blk.0.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007326370105147362,
+      "weight_mse_after": 0.0002062576386379078,
+      "weight_mse_reduction_pct": 71.85,
+      "negative_d_block_share": 0.509
+    },
+    {
+      "tensor": "blk.1.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007310723885893822,
+      "weight_mse_after": 0.00018641407950781286,
+      "weight_mse_reduction_pct": 74.5,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.2.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007288324413821101,
+      "weight_mse_after": 0.00018587899103295058,
+      "weight_mse_reduction_pct": 74.5,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.3.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007287692278623581,
+      "weight_mse_after": 0.00018360458489041775,
+      "weight_mse_reduction_pct": 74.81,
+      "negative_d_block_share": 0.5071
+    },
+    {
+      "tensor": "blk.4.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007328094216063619,
+      "weight_mse_after": 0.0001915604661917314,
+      "weight_mse_reduction_pct": 73.86,
+      "negative_d_block_share": 0.5075
+    },
+    {
+      "tensor": "blk.5.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007302087033167481,
+      "weight_mse_after": 0.00018408942560199648,
+      "weight_mse_reduction_pct": 74.79,
+      "negative_d_block_share": 0.5073
+    },
+    {
+      "tensor": "blk.6.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007308191270567477,
+      "weight_mse_after": 0.00018963786715175956,
+      "weight_mse_reduction_pct": 74.05,
+      "negative_d_block_share": 0.5077
+    },
+    {
+      "tensor": "blk.7.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.00073467125184834,
+      "weight_mse_after": 0.00018478701531421393,
+      "weight_mse_reduction_pct": 74.85,
+      "negative_d_block_share": 0.5076
+    },
+    {
+      "tensor": "blk.8.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007310436340048909,
+      "weight_mse_after": 0.00018318413640372455,
+      "weight_mse_reduction_pct": 74.94,
+      "negative_d_block_share": 0.5075
+    },
+    {
+      "tensor": "blk.9.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007323466124944389,
+      "weight_mse_after": 0.00017959775868803263,
+      "weight_mse_reduction_pct": 75.48,
+      "negative_d_block_share": 0.5082
+    },
+    {
+      "tensor": "blk.10.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007366542122326791,
+      "weight_mse_after": 0.00018481299048289657,
+      "weight_mse_reduction_pct": 74.91,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.11.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007367640500888228,
+      "weight_mse_after": 0.00018178079335484654,
+      "weight_mse_reduction_pct": 75.33,
+      "negative_d_block_share": 0.5078
+    },
+    {
+      "tensor": "blk.12.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007310448563657701,
+      "weight_mse_after": 0.00017801694048102945,
+      "weight_mse_reduction_pct": 75.65,
+      "negative_d_block_share": 0.5084
+    },
+    {
+      "tensor": "blk.13.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007337236893363297,
+      "weight_mse_after": 0.00017838674830272794,
+      "weight_mse_reduction_pct": 75.69,
+      "negative_d_block_share": 0.5085
+    },
+    {
+      "tensor": "blk.14.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007356464629992843,
+      "weight_mse_after": 0.00017941075202543288,
+      "weight_mse_reduction_pct": 75.61,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.15.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007310293731279671,
+      "weight_mse_after": 0.00017871240561362356,
+      "weight_mse_reduction_pct": 75.55,
+      "negative_d_block_share": 0.5081
+    },
+    {
+      "tensor": "blk.16.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007328926585614681,
+      "weight_mse_after": 0.00018143185297958553,
+      "weight_mse_reduction_pct": 75.24,
+      "negative_d_block_share": 0.5084
+    },
+    {
+      "tensor": "blk.17.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007349416264332831,
+      "weight_mse_after": 0.00018255515897180885,
+      "weight_mse_reduction_pct": 75.16,
+      "negative_d_block_share": 0.5077
+    },
+    {
+      "tensor": "blk.18.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.000729813938960433,
+      "weight_mse_after": 0.000180485934833996,
+      "weight_mse_reduction_pct": 75.27,
+      "negative_d_block_share": 0.5083
+    },
+    {
+      "tensor": "blk.19.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007304733153432608,
+      "weight_mse_after": 0.00018153620476368815,
+      "weight_mse_reduction_pct": 75.15,
+      "negative_d_block_share": 0.5073
+    },
+    {
+      "tensor": "blk.20.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007335578557103872,
+      "weight_mse_after": 0.00018248474225401878,
+      "weight_mse_reduction_pct": 75.12,
+      "negative_d_block_share": 0.5073
+    },
+    {
+      "tensor": "blk.21.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007312862435355783,
+      "weight_mse_after": 0.0001829955872381106,
+      "weight_mse_reduction_pct": 74.98,
+      "negative_d_block_share": 0.5078
+    },
+    {
+      "tensor": "blk.22.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.000732878630515188,
+      "weight_mse_after": 0.00018412935605738312,
+      "weight_mse_reduction_pct": 74.88,
+      "negative_d_block_share": 0.5073
+    },
+    {
+      "tensor": "blk.23.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007298318669199944,
+      "weight_mse_after": 0.00018147945229429752,
+      "weight_mse_reduction_pct": 75.13,
+      "negative_d_block_share": 0.5066
+    },
+    {
+      "tensor": "blk.24.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007291341898962855,
+      "weight_mse_after": 0.000179564201971516,
+      "weight_mse_reduction_pct": 75.37,
+      "negative_d_block_share": 0.5071
+    },
+    {
+      "tensor": "blk.25.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007282217848114669,
+      "weight_mse_after": 0.00018057377019431442,
+      "weight_mse_reduction_pct": 75.2,
+      "negative_d_block_share": 0.5074
+    },
+    {
+      "tensor": "blk.26.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007315641269087791,
+      "weight_mse_after": 0.00018108072981704026,
+      "weight_mse_reduction_pct": 75.25,
+      "negative_d_block_share": 0.5067
+    },
+    {
+      "tensor": "blk.27.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007303274469450116,
+      "weight_mse_after": 0.0001795212010620162,
+      "weight_mse_reduction_pct": 75.42,
+      "negative_d_block_share": 0.5076
+    },
+    {
+      "tensor": "blk.28.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.0007288635242730379,
+      "weight_mse_after": 0.0001808684755815193,
+      "weight_mse_reduction_pct": 75.18,
+      "negative_d_block_share": 0.5072
+    },
+    {
+      "tensor": "blk.29.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_before": 0.000726129743270576,
+      "weight_mse_after": 0.00017991069762501866,
+      "weight_mse_reduction_pct": 75.22,
+      "negative_d_block_share": 0.5072
+    }
+  ],
+  "refitted_tensor_count": 0,
+  "refit_results": []
+}

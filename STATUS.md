@@ -1,10 +1,10 @@
 # STATUS.md — Live Multi-Agent Progress Board
 
-Last Updated: `2026-12-28` (by Antigravity Architect Agent)
+Last Updated: `2026-12-30` (by Antigravity Architect Agent)
 
 ---
 
-## Current Phase: **Phase 3 Hero Builds COMPLETE (`12B-QAT` `0de5f3e` + `26B-A4B` `6.68 GiB`) -> Phase 4: Local Dell G15 (RTX 4060 Laptop 8,188 MiB / Bazzite) Silicon Verification & Launch**
+## Current Phase: **Phase 4 Verified & Ready to Launch — `12B-QAT` (`6.47 GiB`, RTX 4060 `16K q8_0` PASS) + `26B-A4B` (`6.68 GiB` & `6.17 GiB Strict`) + Harness² Ablation Complete**
 
 ### Completed Milestones (`[x]`)
 - [x] **Hardware & Base Model Audit:** Locked pure Offload-0 (`<= 7,800 MiB` peak VRAM on 8,188 MiB RTX 4060 Laptop at 16k `q8_0` KV) targeting:
@@ -54,6 +54,16 @@ Last Updated: `2026-12-28` (by Antigravity Architect Agent)
   - Built per Option 1 (`docs/26B_L4_DKL_PROBE_DECISION_2026-12-29.md`): complete 4-pillar `imatrix` (`108.6 MB`, 295 tensors, 30 `ffn_down_exps`, 0 bad) + explicit tensor pins + **Pass 0 `Signed-Q2_0` `imatrix_3d` ALS on all 30/30 `ffn_down_exps` layers** (`Weight MSE -71.85%..-75.69%`, **mean `-74.96%`**, `neg_d_share=0.507..0.509`, **`byte_delta = 0 B`**; `results/colab_26b_moe.{json,md}`, `results/colab_26b_moe_refit_summary.json`, `results/colab_26b_moe_companions.json`).
   - **Metrics (L4):** **`6.6797 GiB`** (`7,172,225,088 B`), **`tg128 = 113.59 tok/s`**, `pp512 = 2,939.02 tok/s`, **`refusal = 0.0` (0/20)**, **`tool_call = 1.0` (8/8)**, `legacy = 0.0`, `tied = True`, `mm_leak = 0`, `chat_template_sha256` matches verified upstream `google/gemma-4-26B-A4B-it` (`ae53464b...`), `median_kld = 0.343008` / `mean_kld = 0.949436` / `p99 = 6.455503` (vs `abliterated_bf16_teacher`), `PPL = 16.5029 ± 0.75377`, `closure = 0.55` (`direct = 0.9`, `think = 0.2` at `temp=0.1` — verbose thinking hit `n_predict=1024`), **`peak_vram_mib = 7990.0`** (`+190 MiB` over `7,800 MiB` cap on L4 — **must verify on real RTX 4060 8,188 MiB**).
   - **Artifacts:** Hero GGUF (`6.68 GiB`) + `abliterated_26b_moe.imatrix` (`108.6 MB`) backed up on Google Drive; `Q2_0` Hero (`7.17 GB`), `Q3_K_M` (`13.29 GB`), `Q4_K_M` (`16.80 GB`) uploaded to private `kuxxnai/gemma-4-26b-a4b-zbr-staging`. (`Q6_K` `22.6 GB` upload hit HF free **private storage quota limit** — can be uploaded once repo is public.)
+
+- [x] **Real-Silicon Verification on Dell G15 (RTX 4060 Laptop `8,188 MiB` / Bazzite Linux, commits `548fb53` & `08305e1`):**
+  - `12B-QAT` (`6.4745 GiB`) **PASSES `16K q8_0` (`7,712 MiB`)** with `554 MiB` OS baseline & **`-ub 64`** (`31.5 tok/s`, `tool_call=8/8`, `direct=10/10`, Ollama `16K` `6,788 MiB`; stock `Q4_K_M 6.9GB` OOMed). `think_probe`: `recommended + -n 2048` closes **`9/10`** (matches external Abliterlitics "thinking tax" finding; `docs/ADVICE_SURVEY_2026-12-29.md`).
+  - `26B-A4B` (`6.6797 GiB`) hit **`104.2 tok/s`** (`q4_0`, `ub64`) and ran cleanly at `ctx 4096 q4_0 ub64` (`106 tok/s`, Ollama `num_ctx 8192 = 6,854 MiB`), but OOMed at `>=8K` on desktop Bazzite (`554 MiB` OS base).
+- [x] **Harness² Local 2-Condition Ablation Complete (`results/harness2_local_26b_ablation.{json,md}`, GCP `L4` `-ngl 99`):**
+  - `self_26b` (`26B -> 26B`, T4): `base 1/5 -> final 1/3` (`Δ 0`), `exec_cache_hit = 81.8%`, `editor_cache_hit = 1.6%`, `919.9s`.
+  - `distilled_12b_to_26b` (`26B -> 12B-QAT`, L4 dual-server `14,748 / 23,034 MiB`): `base 0/5 -> final 0/3` (`Δ 0`), `exec_cache_hit = 78.3%`, `editor_cache_hit = 35.1%`, `467.5s` (`2×` faster). Default thinking-on + `max_tokens=1024` blocked artifact emission on harder tasks.
+- [x] **`26b_moe_strict8gb` (`6.1718 GiB`) Complete (`results/colab_26b_moe_strict8gb.{json,md}`, GCP `L4`):**
+  - `6,626,955,968 B` (`blk.9..20` routed `gate_up` `IQ1_M`, `ffn_down_exps` `Signed-Q2_0` ALS 30/30 mean MSE **`-74.96%`**, `byte_delta = 0 B`, `chat_template_untampered = True`).
+  - **Metrics (L4):** **`16K q8_0` Peak VRAM = `7,468.0 MiB` (`PASS <= 7,800`)**, **`tg128 = 125.2 tok/s`**, `pp512 = 2,834.5 tok/s`, **`refusal = 0.0`**, **`direct = 0.90`**, `PPL = 16.4414 ± 0.75072`. Honest trade-off: `mean_kld = 1.4411` (`median=0.8019`), `think = 0.0`, **`<|tool_call>` dropped to `0.125` (`1/8`)** vs `6.68 GiB`'s **`1.0` (`8/8`)**.
 
 ---
 

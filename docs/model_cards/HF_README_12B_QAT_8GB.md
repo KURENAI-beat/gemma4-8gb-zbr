@@ -23,9 +23,9 @@ tags:
 
 # Gemma-4-12B-QAT Uncensored — 8GB VRAM High-Precision GGUF (`ZBR-Q4_K_M`)
 
-> **Draft Model Card Template** — Replace all `[TBD: ...]` fields with measured outputs from `results/colab_12b_qat.json` and `results/rtx4060_silicon.json` before publishing publicly.
+> **Status (`2026-12-30`):** Real-silicon verified on **Dell G15 (RTX 4060 Laptop `8,188 MiB` / Bazzite Linux)** (`results/rtx4060_silicon.json`, `results/think_probe_12b.md`). Ready for public release.
 
-High-precision **dense `Gemma-4-12B-QAT`** (`~4.5 bpw`, tied `token_embd.weight` protected at `Q6_K`) packed into a **single `~6.48 GiB` standard GGUF** that stays **100% inside an 8GB VRAM GPU (`CPU Offload = 0`, 16k `q8_0` KV cache = `306.0 MiB`, peak VRAM `<= 7,800 MiB`)** — runnable out-of-the-box in stock **`llama.cpp`**, **Ollama (`v0.40.26+`)**, and **LM Studio**.
+High-precision **dense `Gemma-4-12B-QAT`** (`~4.5 bpw`, tied `token_embd.weight` protected at `Q6_K`) packed into a **single `6.4745 GiB` standard GGUF** that stays **100% inside a physical 8GB VRAM laptop GPU (`CPU Offload = 0`, 16k `q8_0` KV cache, peak VRAM `7,712 MiB` with `554 MiB` OS baseline and `-ub 64`)** — runnable out-of-the-box in stock **`llama.cpp`**, **Ollama**, and **LM Studio**. (By contrast, stock `Q4_K_M` at `6.9 GB` OOMed on the same RTX 4060 8GB.)
 
 Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
 
@@ -101,31 +101,36 @@ with open(p, 'rb') as f:
 
 ## Benchmarks & Evaluation Gate
 
-### Hard Integrity & Speed Metrics (`results/colab_12b_qat.json` + RTX 4060 `[TBD]`)
+### Hard Integrity & Speed Metrics (`results/colab_12b_qat.json` + `results/rtx4060_silicon.json`)
 
-| Metric | Colab `L4` (`sm_89`) | Dell G15 RTX 4060 Laptop (`8,188 MiB`) | Target / Reference |
+| Metric | Colab `L4` (`sm_89`) | Dell G15 RTX 4060 Laptop (`8,188 MiB`, `554 MiB` OS base, `-ub 64`) | Target / Reference |
 | :--- | :---: | :---: | :---: |
 | GGUF Size (Exact Bytes) | **`6.4745 GiB`** (`6,951,992,320 B`) | Same | `<= 6.55 GiB` (**PASS**) |
 | Stage 4 Mode | `none` | Same | Post-quant scale refit disabled per Run 3 ablation |
 | Tied Embeddings & MM Leak | `tied=True`, `mm_leak=0` | Same | `True`, `0` (**PASS**) |
 | `chat_template` SHA-256 Match | Exact (`ae53464b...`) | Same | `True` (**PASS**) |
-| Legacy Tag Contamination | `0.0` | `[TBD]` | `0.0` (**PASS**) |
-| Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | `[TBD]` | `<= 0.05` (**PASS**) |
-| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | `[TBD]` | `8/8` (**PASS**) |
-| Decode / Prefill (`tg128` / `pp512`) | **`32.6`** / **`1,957.86 tok/s`** | `[TBD: results/rtx4060_silicon.json]` | `>= 30 tok/s` |
-| Peak VRAM (`16k q8_0` KV) | `7,800.0 MiB` *(0 MiB margin vs 7,800 cap)* | `[TBD: sweep 16k/12k/8k, q8_0/q4_0]` | `<= 7,800 MiB` (verify real silicon!) |
+| Legacy Tag Contamination | `0.0` | `0.0` | `0.0` (**PASS**) |
+| Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | Verified via L4 | `<= 0.05` (**PASS**) |
+| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | **`1.0` (`8/8`)** | `8/8` (**PASS**) |
+| Decode / Prefill (`tg128` / `pp512`) | **`32.6`** / **`1,957.86 tok/s`** | **`31.5`** / **`927.1 tok/s`** (`q8_0`); **`31.8`** / **`896.6`** (`q4_0`) | `>= 30 tok/s` (**PASS**) |
+| Peak VRAM (`16k q8_0` KV) | `7,800.0 MiB` *(0 MiB margin)* | **`7,712 MiB`** *(fits; `16k q4_0 = 7,548 MiB`, `8k q8_0 = 7,644 MiB`)* | `<= 7,800 MiB` (**PASS**) |
+| Ollama Smoke Test (`v0.40.22`) | — | **`OK`** (`num_ctx=16384`, `peak=6,788 MiB`) | Fits 8GB (**PASS**) |
 
-### Quality & Sampling Distribution (vs `abliterated_bf16_teacher`)
+### Quality & Sampling Distribution (vs `abliterated_bf16_teacher` & `results/think_probe_12b.md`)
 
 | Metric | Value | Note |
 | :--- | :---: | :--- |
 | Holdout KLD (`median` / `mean` / `p99`) | **`0.0329`** / `0.2641` / `3.7926` | Quantized `~4.5 bpw` vs abliterated BF16 teacher (`<= 0.045` gate applies to Stage 1 BF16 vs Stock) |
-| Closure @ `temp=0.1` (`direct` / `think`) | **`1.00` (`10/10`)** / `0.60` (`6/10`) | Overall `0.80`; 3 think failures were repetition loops without repeat penalty |
-| Closure @ Recommended (`temp=0.6`, `rep=1.05`) | `[TBD: results/rtx4060_silicon.json]` | Re-measured on Bazzite real silicon |
+| Closure @ `temp=0.1` (`direct` / `think`, `n=1024`) | **`1.00` (`10/10`)** / `0.60` (`6/10`) | RTX 4060 re-run (`seed=42`): `7/10` (`-n 2048` -> `8/10`) |
+| Closure @ Recommended (`temp=0.6`, `rep=1.05`, `n=1024`) | **`1.00` (`10/10`)** / `0.50` (`5/10`) | RTX 4060 `think_probe` (`seed=42`): `6/10` @ `-n 1024` -> **`9/10`** @ **`-n 2048`** |
+
+> **Thinking-Mode Note (`results/think_probe_12b.md`, `docs/ADVICE_SURVEY_2026-12-29.md`):** Unablated native `QAT Q4_0` (`6.5 GB`) closed `10/10` at `-n 1024`, whereas abliterated Gemma 4 builds exhibit a well-known "thinking tax" (revision loops inside `<|channel>thought` before `<channel|>` — consistent with external 12-model ablations such as Abliterlitics / Sapwell). Set `-n 2048+` with recommended sampling (`temp=0.6, top-p=0.95, min-p=0.01, repeat-penalty=1.05`) for `think` mode (`9/10` closure), or use **direct mode** (`10/10`).
 
 ---
 
 ## Quick Start
+
+> **Important 8GB VRAM Tip (`-ub 64`):** On physical 8GB GPUs with OS display overhead (~550 MiB), stock `llama.cpp`'s default `-ub 512` allocates ~533 MiB of compute buffer and can trigger CUDA OOM. Always pass **`-ub 64`** for guaranteed 16k `q8_0` residency!
 
 ### `llama.cpp`
 
@@ -134,6 +139,7 @@ llama-server \
   -m Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf \
   -ngl 99 \
   --flash-attn on \
+  -ub 64 \
   -c 16384 \
   -ctk q8_0 -ctv q8_0 \
   --jinja

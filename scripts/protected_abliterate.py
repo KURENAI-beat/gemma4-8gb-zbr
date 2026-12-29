@@ -801,6 +801,21 @@ def _save_sharded_checkpoint_with_overrides(
         raise RuntimeError(f"Failed to write overridden safetensors keys: {sorted(missing)}")
 
     # Ensure tokenizer files & exact upstream chat_template.jinja are intact
+    # Unlink hardlinked read-only (0444) HF cache files first so save_pretrained never hits EACCES.
+    for tok_name in (
+        "tokenizer.json",
+        "tokenizer_config.json",
+        "special_tokens_map.json",
+        "added_tokens.json",
+        "tokenizer.model",
+        "chat_template.jinja",
+    ):
+        existing_tok = out_dir / tok_name
+        if existing_tok.is_symlink() or existing_tok.exists():
+            try:
+                existing_tok.unlink()
+            except OSError:
+                pass
     src_jinja = snap_dir / "chat_template.jinja"
     if not src_jinja.is_file():
         tokenizer.save_pretrained(out_dir)
