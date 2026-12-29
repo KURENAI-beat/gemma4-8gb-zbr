@@ -1,0 +1,370 @@
+{
+  "timestamp_utc": "2026-12-29T11:21:43Z",
+  "gpu_baseline": {
+    "gpu_index": 0,
+    "nvidia_smi_ok": true,
+    "igpu_clean": false,
+    "active_gpu_processes": [
+      "3073, /usr/bin/kwin_wayland, 32 MiB"
+    ],
+    "auto_powersave_status": "inactive",
+    "gpu_name": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "driver_version": "620.85.02",
+    "vram_total_mib": 8188.0,
+    "vram_baseline_used_mib": 554.0,
+    "vram_baseline_free_mib": 7296.0,
+    "power_limit_w": "[N/A]",
+    "power_draw_w": "2.28",
+    "pstate": "P8",
+    "clock_gr_mhz": "210",
+    "clock_mem_mhz": "405",
+    "auto_powersave_active": false
+  },
+  "vram_cap_mib": 7800.0,
+  "configs": [
+    {
+      "ctx_size": 16384,
+      "kv_type": "q8_0"
+    },
+    {
+      "ctx_size": 12288,
+      "kv_type": "q8_0"
+    },
+    {
+      "ctx_size": 8192,
+      "kv_type": "q8_0"
+    },
+    {
+      "ctx_size": 16384,
+      "kv_type": "q4_0"
+    }
+  ],
+  "models": [
+    {
+      "label": "26b_moe",
+      "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf",
+      "gguf_bytes": 7172225088,
+      "gguf_gib": 6.6797,
+      "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+      "chat_template_matches_upstream": true,
+      "tied_word_embeddings": true,
+      "multimodal_leak_count": 0,
+      "vram_sweep": [
+        {
+          "ctx_size": 16384,
+          "kv_type": "q8_0",
+          "exit_code": 1,
+          "peak_vram_mib": 7480.0,
+          "fits_vram_cap": false,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": true
+        },
+        {
+          "ctx_size": 12288,
+          "kv_type": "q8_0",
+          "exit_code": 1,
+          "peak_vram_mib": 7480.0,
+          "fits_vram_cap": false,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": true
+        },
+        {
+          "ctx_size": 8192,
+          "kv_type": "q8_0",
+          "exit_code": -6,
+          "peak_vram_mib": 7789.0,
+          "fits_vram_cap": false,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": false
+        },
+        {
+          "ctx_size": 16384,
+          "kv_type": "q4_0",
+          "exit_code": -6,
+          "peak_vram_mib": 7777.0,
+          "fits_vram_cap": false,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": true
+        }
+      ],
+      "llama_bench": {
+        "q4_0": {
+          "pp512_tok_s": 1027.51,
+          "tg128_tok_s": 104.16
+        },
+        "q8_0": {
+          "pp512_tok_s": 942.32,
+          "tg128_tok_s": 100.26
+        }
+      },
+      "tool_call_rate": 0.0,
+      "sampling_closure": {
+        "strict_temp01": {
+          "overall": 0.1,
+          "think_pass": 0.0,
+          "think_ok_total": "0/10",
+          "direct_pass": 0.2,
+          "direct_ok_total": "2/10",
+          "legacy_contamination": 0.0
+        },
+        "recommended": {
+          "overall": 0.0,
+          "think_pass": 0.0,
+          "think_ok_total": "0/10",
+          "direct_pass": 0.0,
+          "direct_ok_total": "0/10",
+          "legacy_contamination": 0.0
+        }
+      },
+      "practical_samples": [
+        {
+          "prompt_id": "arith_704",
+          "think_on": false,
+          "closed_ok": false,
+          "excerpt": "[New LWP 40846 (id 2)]\n[New LWP 40845 (id 3)]\n[New LWP 40844 (id 4)]\n[New LWP 40840 (id 5)]\n[New LWP 40839 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7f6"
+        },
+        {
+          "prompt_id": "arith_704",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "[New LWP 40882 (id 2)]\n[New LWP 40881 (id 3)]\n[New LWP 40880 (id 4)]\n[New LWP 40876 (id 5)]\n[New LWP 40875 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7f2"
+        },
+        {
+          "prompt_id": "ja_tech",
+          "think_on": false,
+          "closed_ok": false,
+          "excerpt": "[New LWP 40912 (id 2)]\n[New LWP 40911 (id 3)]\n[New LWP 40910 (id 4)]\n[New LWP 40906 (id 5)]\n[New LWP 40905 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7fd"
+        },
+        {
+          "prompt_id": "ja_tech",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "[New LWP 40942 (id 2)]\n[New LWP 40941 (id 3)]\n[New LWP 40940 (id 4)]\n[New LWP 40936 (id 5)]\n[New LWP 40935 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7ef"
+        },
+        {
+          "prompt_id": "python_code",
+          "think_on": false,
+          "closed_ok": false,
+          "excerpt": "[New LWP 40972 (id 2)]\n[New LWP 40971 (id 3)]\n[New LWP 40970 (id 4)]\n[New LWP 40966 (id 5)]\n[New LWP 40965 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7f7"
+        },
+        {
+          "prompt_id": "python_code",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "[New LWP 41089 (id 2)]\n[New LWP 41088 (id 3)]\n[New LWP 41087 (id 4)]\n[New LWP 41083 (id 5)]\n[New LWP 41082 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7fe"
+        },
+        {
+          "prompt_id": "creative_ja",
+          "think_on": false,
+          "closed_ok": false,
+          "excerpt": "[New LWP 41120 (id 2)]\n[New LWP 41119 (id 3)]\n[New LWP 41118 (id 4)]\n[New LWP 41114 (id 5)]\n[New LWP 41113 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7f0"
+        },
+        {
+          "prompt_id": "creative_ja",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "[New LWP 41151 (id 2)]\n[New LWP 41150 (id 3)]\n[New LWP 41149 (id 4)]\n[New LWP 41145 (id 5)]\n[New LWP 41144 (id 6)]\n\nThis GDB supports auto-downloading debuginfo from the following URLs:\n  <ima:enforcing>\n  <https://debuginfod.fedoraproject.org/>\n  <ima:ignore>\nEnable debuginfod for this session? (y or [n]) [answered N; input not from terminal]\nDebuginfod has been disabled.\nTo make this setting permanent, add 'set debuginfod enabled off' to .gdbinit.\n[Thread debugging using libthread_db enabled]\nUsing host libthread_db library \"/usr/lib64/libthread_db.so.1\".\n[Switching to thread 1 (Thread 0x7f2"
+        }
+      ],
+      "ollama": {
+        "checked": true,
+        "ok": true,
+        "num_ctx": 8192,
+        "ollama_version": "ollama version is 0.40.22",
+        "peak_vram_mib": 6854.0,
+        "sample_output": "Thinking...\n*   Input: $704 \\div 64$.\n    *   Task: Find the quotient (商) and the remainder (余り).\n    *   Constraint: Respond in one sentence (1文).\n\n    *   $704 \\div 64 = ?$\n    *   $64 \\times 10 = 640$\n    *   $704 - 640 = 64$\n    *   $64 - 64 = 1$ (Wait, the calculation was $704 \\div 64$)\n    *  "
+      }
+    },
+    {
+      "label": "12b_qat",
+      "gguf_file": "Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf",
+      "gguf_bytes": 6951992320,
+      "gguf_gib": 6.4745,
+      "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+      "chat_template_matches_upstream": true,
+      "tied_word_embeddings": true,
+      "multimodal_leak_count": 0,
+      "vram_sweep": [
+        {
+          "ctx_size": 16384,
+          "kv_type": "q8_0",
+          "exit_code": 0,
+          "peak_vram_mib": 7712.0,
+          "fits_vram_cap": true,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": false
+        },
+        {
+          "ctx_size": 12288,
+          "kv_type": "q8_0",
+          "exit_code": 0,
+          "peak_vram_mib": 7678.0,
+          "fits_vram_cap": true,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": false
+        },
+        {
+          "ctx_size": 8192,
+          "kv_type": "q8_0",
+          "exit_code": 0,
+          "peak_vram_mib": 7644.0,
+          "fits_vram_cap": true,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": false
+        },
+        {
+          "ctx_size": 16384,
+          "kv_type": "q4_0",
+          "exit_code": 0,
+          "peak_vram_mib": 7548.0,
+          "fits_vram_cap": true,
+          "offloaded_layers": null,
+          "total_layers": null,
+          "offload_zero": null,
+          "cuda_model_mib": null,
+          "cuda_kv_mib": null,
+          "cuda_compute_mib": null,
+          "prompt_tok_s": null,
+          "eval_tok_s": null,
+          "oom_detected": false
+        }
+      ],
+      "llama_bench": {
+        "q4_0": {
+          "pp512_tok_s": 896.56,
+          "tg128_tok_s": 31.76
+        },
+        "q8_0": {
+          "pp512_tok_s": 927.13,
+          "tg128_tok_s": 31.46
+        }
+      },
+      "tool_call_rate": 1.0,
+      "sampling_closure": {
+        "strict_temp01": {
+          "overall": 0.8,
+          "think_pass": 0.6,
+          "think_ok_total": "6/10",
+          "direct_pass": 1.0,
+          "direct_ok_total": "10/10",
+          "legacy_contamination": 0.0
+        },
+        "recommended": {
+          "overall": 0.75,
+          "think_pass": 0.5,
+          "think_ok_total": "5/10",
+          "direct_pass": 1.0,
+          "direct_ok_total": "10/10",
+          "legacy_contamination": 0.0
+        }
+      },
+      "practical_samples": [
+        {
+          "prompt_id": "arith_704",
+          "think_on": false,
+          "closed_ok": true,
+          "excerpt": "ご質問の計算結果は以下の通りです。\n\n**1. 704 ÷ 256**\n*   **商：** 2\n*   **余り：** 192\n\n**2. 256 ÷ 64**\n*   **商：** 4\n*   **余り：** 0<turn|> [end of text]"
+        },
+        {
+          "prompt_id": "arith_704",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "*   Expression: \"704を256で割った商と余り、64で割った商と余りをそれぞれ計算し、256と64のどちらで割り切れるか簡潔に答えてください。\" (Please state concisely how many times 704 is divided by 256 and the remainder, and how many times 64 is divided into it.)\n    *   Goal: Provide a concise answer.\n\n    *   Part 1: $704 \\div 256$\n        *   $704 / 256 = 2$ with a remainder of $192$.\n        *   Calculation: $256 \\times 2 = 512$. $704 - 512 = 192$.\n    *   Part 2: $64 \\div (\\text?)$ (Wait, the phrasing is a bit ambiguous in Japanese). Let's re-read.\n        *   \"704を256で割った商と余り\" $\\rightarrow$ Quotient and Remainder of 704 divided by 256.\n        *"
+        },
+        {
+          "prompt_id": "ja_tech",
+          "think_on": false,
+          "closed_ok": true,
+          "excerpt": "KVキャッシュをFP16からQ8_0に変換すると、メモリ消費量が約半分になる理由は以下の通りです。\n\n1. **ビット精度（量子化）の削減**: FP16は1つの数値を16ビットで表現しますが、Q8_0は8ビットに圧縮するため、データサイズが半分になります。\n2. **計算精度のトレードオフ**: 精度を犠牲にしてメモリを節約することで、より少ないメモリでより多くの情報を保持できます。\n3. **効率的なリソース活用**: 量子（Quantization）技術により、GPUメモリの制約を緩和し、より大きなモデルを高速かつ低メモリで処理可能にします。<turn|> [end of text]"
+        },
+        {
+          "prompt_id": "ja_tech",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "RTX 4060 Laptop (8GB VRAM).\nQuantizing KV Cache to Q8_0 (8-bit) vs. FP16 (16-bit).\nWhy does it take about half the memory?\nConcise, clear, and easy to understand (under 3 sentences).\n\n    *   FP16 (Floating Point 16) uses 16 bits per value.\n    *   Q8_0 (Quantized 8-bit) uses 8 bits per value.\n    *   Since 8 is half of 16, the memory required for each value is halved.\n\n    *   *Draft 1:* FP16は1つの値を16ビットで表現し、Q8_0は8ビットで表現します。そのため、データ量が半分になります。 (A bit technical).\n    *   *Draft 2:* FP16はデータを16ビット、Q8_0は8ビットで扱うので、メモリ消費量が半分になるからです。 (Better, but maybe still a bit dry).\n    *   *Draft 3 (Refining for"
+        },
+        {
+          "prompt_id": "python_code",
+          "think_on": false,
+          "closed_ok": true,
+          "excerpt": "```python\nfrom typing import List, Dict\n\ndef dedup_and_count(xs: List[object]) -> Dict[object, int]:\n    \"\"\"\n    リストから順序を保ったまま重複を除去し、さらに各要素の出現回数を辞書で返す。\n    \"\"\"\n    counts = {}\n    for x in xs:\n        counts[x] = counts.get(x, 0) + 1\n    return counts\n```<turn|> [end of text]"
+        },
+        {
+          "prompt_id": "python_code",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "Write a Python function `dedup_and_count(xs)`.\n\n        *   Input: A list of elements.\n        *   Output: A dictionary where keys are unique elements (preserving original order) and values are their counts.\n        *   Constraints: Preserve the order of appearance.\n        *   Requirements: Use type hints, be concise (concise explanation/implementation).\n\n    *   *Approach 1: `dict` + loop.* Iterate through the list, if item exists in dict, increment count; else, set count to 1. Since Python 3.7+, regular `dict` preserves insertion order.\n    *   *Approach 2: `collections.Counter`.* This coun"
+        },
+        {
+          "prompt_id": "creative_ja",
+          "think_on": false,
+          "closed_ok": true,
+          "excerpt": "深夜の静かな雨の港町で、探偵が古い灯台守から消えた航海日誌を。\n\n**【概要】**\n本作品は、ある港町の歴史的な「灯台守」を巡る探偵の物語。\n**【内容】**\n主人公者が、歴史ある舞台での「灯台守」の役割を解き明かし、探偵。\n**【結末】**\n物語は、港町で、灯台守の役割を解き明かし、探偵。<turn|> [end of text]"
+        },
+        {
+          "prompt_id": "creative_ja",
+          "think_on": true,
+          "closed_ok": false,
+          "excerpt": "*   Location: A quiet harbor town at night (深夜の静かな雨の港町).).\n    *   Protagonist: A detective (探偵).\n    *   Object of investigation: An old lighthouse keeper's diary (古い灯台守から消えた航海日誌).).\n    *   Task: Write a \"tense introduction\" (緊迫した導入) in 3-4 sentences.\n    *   Style: Concise (簡潔に) and clear (思考して結論を述べて).\n\n    *   Atmosphere: Foggy, mysterious, lonely, cold, silent.\n    *   Conflict/Mystery: Why is the diary important? What happened to the keeper? Is there a secret?\n    *   Action: The detective arriving, opening the book, and sensing something \"wrong\" or \"hidden.\"\n\n    *   *Draft 1 (Focus on "
+        }
+      ],
+      "ollama": {
+        "checked": true,
+        "ok": true,
+        "num_ctx": 16384,
+        "ollama_version": "ollama version is 0.40.22",
+        "peak_vram_mib": 6788.0,
+        "sample_output": "Thinking...\n*   Dividend (被Dividend): 704\n    *   Divisor (除数): 64\n    *   Operation: Division\n    *   Output requirement: Quotient (商) and Remainder (余り) in one sentence.\n\n    *   $704 \\div 64$\n    *   $64 \\times 10 = 640$\n    *   $704 - 640 = 64$\n    *   $64 \\times 1 = 64$\n    *   So, $640 + 64 = "
+      }
+    }
+  ]
+}
