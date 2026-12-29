@@ -3,17 +3,28 @@ set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DRIVE_DIR="/content/drive/MyDrive/gemma4_8gb_zbr_artifacts"
-M26="${DRIVE_DIR}/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf"
-M12="${DRIVE_DIR}/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf"
+LOCAL_MODEL_DIR="/content/models"
+M26_NAME="Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf"
+M12_NAME="Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf"
 RELEASE_TAG="${LLAMA_RELEASE_TAG:-b13797}"
 PREBUILT_DIR="/content/llama-prebuilt"
 
-for f in "${M26}" "${M12}"; do
-  if [[ ! -f "${f}" ]]; then
-    echo "[error] Missing required model file: ${f}" >&2
+mkdir -p "${LOCAL_MODEL_DIR}"
+for name in "${M26_NAME}" "${M12_NAME}"; do
+  src="${DRIVE_DIR}/${name}"
+  dst="${LOCAL_MODEL_DIR}/${name}"
+  if [[ ! -f "${src}" ]]; then
+    echo "[error] Missing required model file on Drive: ${src}" >&2
     exit 1
   fi
-  ls -lh "${f}"
+  src_size="$(stat -c%s "${src}")"
+  if [[ ! -f "${dst}" || "$(stat -c%s "${dst}")" != "${src_size}" ]]; then
+    echo "[setup] Copying ${name} from Drive FUSE -> local SSD (${dst})..."
+    cp -f "${src}" "${dst}"
+  else
+    echo "[setup] Reusing local SSD copy: ${dst}"
+  fi
+  ls -lh "${dst}"
 done
 
 SERVER_BIN="$(find "${PREBUILT_DIR}" -type f -name llama-server 2>/dev/null | head -n 1 || true)"
@@ -40,14 +51,18 @@ chmod +x "${SERVER_BIN}"
 LIB_DIRS="$(find "${PREBUILT_DIR}" -type f -name '*.so*' -exec dirname {} \; | sort -u | paste -sd ':' -)"
 export LD_LIBRARY_PATH="${LIB_DIRS}:$(dirname "${SERVER_BIN}"):${LD_LIBRARY_PATH:-}"
 echo "[setup] Prebuilt server: ${SERVER_BIN}"
-echo "[setup] LD_LIBRARY_PATH: ${LD_LIBRARY_PATH}"
 "${SERVER_BIN}" --version
 
 echo "[gpu] Current GPU status:"
 nvidia-smi --query-gpu=name,memory.used,memory.total,memory.free --format=csv,noheader
 
 cd "${REPO_ROOT}"
-python3 -u scripts/run_harness2_2cond_colab.py --llama-server "${SERVER_BIN}" "$@"
+python3 -u scripts/run_harness2_2cond_colab.py \
+  --llama-server "${SERVER_BIN}" \
+  --model-26b "${LOCAL_MODEL_DIR}/${M26_NAME}" \
+  --model-12b "${LOCAL_MODEL_DIR}/${M12_NAME}" \
+  --server-timeout 600 \
+  "$@"
 
 MD_PATH="${REPO_ROOT}/results/harness2_local_26b_ablation.md"
 if [[ -f "${MD_PATH}" ]]; then
