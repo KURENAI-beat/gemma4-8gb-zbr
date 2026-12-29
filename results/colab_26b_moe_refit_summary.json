@@ -1,0 +1,194 @@
+{
+  "mode": "q2_0_only",
+  "quant_target_scoring": "estimated",
+  "imatrix_tensors_total": 295,
+  "imatrix_ffn_down_exps": 30,
+  "q2_0_tensors_rescued": 30,
+  "scale_refit_tensors": 0,
+  "byte_delta": 0,
+  "mean_weight_mse_reduction_pct": 74.96,
+  "min_weight_mse_reduction_pct": 71.85,
+  "max_weight_mse_reduction_pct": 75.69,
+  "layers": [
+    {
+      "tensor": "blk.0.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 71.85,
+      "negative_d_block_share": 0.509
+    },
+    {
+      "tensor": "blk.1.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.5,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.2.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.5,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.3.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.81,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.4.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 73.86,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.5.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.79,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.6.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.05,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.7.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.85,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.8.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.94,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.9.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.48,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.10.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.91,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.11.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.33,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.12.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.65,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.13.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.69,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.14.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.61,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.15.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.55,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.16.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.24,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.17.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.16,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.18.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.27,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.19.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.15,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.20.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.12,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.21.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.98,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.22.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 74.88,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.23.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.13,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.24.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.37,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.25.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.2,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.26.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.25,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.27.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.42,
+      "negative_d_block_share": 0.508
+    },
+    {
+      "tensor": "blk.28.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.18,
+      "negative_d_block_share": 0.507
+    },
+    {
+      "tensor": "blk.29.ffn_down_exps.weight",
+      "importance_source": "imatrix_3d",
+      "weight_mse_reduction_pct": 75.22,
+      "negative_d_block_share": 0.507
+    }
+  ]
+}

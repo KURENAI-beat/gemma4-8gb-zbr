@@ -1,0 +1,55 @@
+{
+  "run_name": "colab_26b_moe",
+  "timestamp_utc": "2026-12-29T04:55:10Z",
+  "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf",
+  "gguf_bytes": 7172225088,
+  "gguf_gib": 6.6797,
+  "byte_delta_vs_pre_refit": 0,
+  "kld_reference_label": "abliterated_bf16_teacher",
+  "teacher_ngl_used": 10,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": null,
+  "chat_template_untampered": null,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "mean_kld": 0.949436,
+  "mean_kld_se": 0.014768,
+  "median_kld": 0.343008,
+  "p99_kld": 6.455503,
+  "max_kld": 15.991761,
+  "pp512_tok_s": 2939.02,
+  "tg128_tok_s": 113.59,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.55,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.2,
+  "closure_direct_pass_rate": 0.9,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": "   *Wait, the user asked for \"the calculation\" (the process).*\n\n    *   Step 1: $6.68 \\text{ GiB} \\times 1024 = 6842 \\text{ MiB}$\n    *   Step 2: $8188 - 6842\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "    *   **Let's structure the answer.**\n        *   Case 1 (256): Quotient = 2, Remainder = 184.\n        *   Case 2 (64): Quotient = 11, Remainder = 0.\n\n    *\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": " *   Wait, the user's prompt is \"FP16の符号ビット・指数部・仮数部のビット数を合計して16になることを確認してください。\"\n    *   This is a request to verify the math.\n\n    *   Let's check the math: $\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 1.0,
+  "peak_vram_mib": 7990.0,
+  "vram_gate_passed": false,
+  "hard_gate_failures": [
+    "peak_vram_mib=7990.0 > 7800.0"
+  ],
+  "hard_gates_passed": false,
+  "holdout_ppl": 16.5029,
+  "holdout_ppl_se": 0.75377,
+  "quant_target_scoring": "estimated",
+  "dkl_probe_skipped_reason": "L4 CPU-offload (~19/30 layers) caused --dkl-probe to exceed 74m; used complete 4-pillar imatrix (295 tensors, 108.6 MB) + explicit tensor pins + Pass 0 Signed-Q2_0 ALS.",
+  "upstream_chat_template_sha256_note": "Matches verified upstream google/gemma-4-26B-A4B-it chat_template.jinja SHA-256 ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4 (auto-fetch skipped because HF repo is gated)."
+}

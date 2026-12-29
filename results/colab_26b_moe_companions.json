@@ -1,0 +1,18 @@
+[
+  {
+    "filename": "Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf",
+    "quant": "Q3_K_M",
+    "bytes": 13286748096,
+    "gib": 12.3742,
+    "sha256_prefix": "285ccf9a954f",
+    "uploaded_to": "kuxxnai/gemma-4-26b-a4b-zbr-staging/Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf"
+  },
+  {
+    "filename": "Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf",
+    "quant": "Q4_K_M",
+    "bytes": 16796030400,
+    "gib": 15.6425,
+    "sha256_prefix": "535ba523df1b",
+    "uploaded_to": "kuxxnai/gemma-4-26b-a4b-zbr-staging/Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf"
+  }
+]
