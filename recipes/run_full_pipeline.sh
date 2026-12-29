@@ -55,14 +55,37 @@ case "${TARGET}" in
     DEFAULT_STAGE4_MODE="q2_0_only"
     DEFAULT_PROBE_CHUNKS=8
     ;;
+  26b_moe_strict8gb)
+    HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
+    OUT_STEM="Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0"
+    IMATRIX_SOURCE_TARGET="26b_moe"
+    # Physical 8GB RTX 4060 Laptop (baseline VRAM 554 MiB, -ub 64) strict target (~6.17 GiB / 6320M):
+    #   - ffn_down_exps (ne[0]=704, 7.61B weights)        -> Q2_0 (64-block, 2.25 bpw, rescued in Stage 4 Pass 0!)
+    #   - shared ffn_down (ne[0]=2112)                    -> IQ4_NL (32-block, 4.50 bpw)
+    #   - tied token_embd.weight                          -> IQ4_XS (256-block, 4.25 bpw)
+    #   - expanded mid-layer ffn_gate(_up)_exps (9..20)   -> IQ1_M  (256-block, 1.75 bpw)
+    #   - remaining routed gate/up_exps & attn            -> --target-size 6320M estimated allocation
+    # Reuses abliterated_26b_moe.imatrix when REUSE_IMATRIX=1.
+    QUANT_ARGS=(
+      --token-embedding-type iq4_xs
+      --tensor-type "blk\\..*\\.ffn_down_exps\\.weight=q2_0"
+      --tensor-type "blk\\..*\\.ffn_down\\.weight=iq4_nl"
+      --tensor-type "blk\\.(9|10|11|12|13|14|15|16|17|18|19|20)\\.(ffn_gate_exps|ffn_gate_up_exps)\\.weight=iq1_m"
+      --target-size 6320M
+      --target-scoring estimated
+    )
+    DEFAULT_STAGE4_MODE="q2_0_only"
+    DEFAULT_PROBE_CHUNKS=8
+    ;;
   *)
-    echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe)" >&2
+    echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe | 26b_moe_strict8gb)" >&2
     exit 1
     ;;
 esac
 
 STAGE4_MODE="${STAGE4_MODE:-${DEFAULT_STAGE4_MODE}}"
 PROBE_CHUNKS="${PROBE_CHUNKS:-${DEFAULT_PROBE_CHUNKS}}"
+IMATRIX_SOURCE_TARGET="${IMATRIX_SOURCE_TARGET:-${TARGET}}"
 IMATRIX_BACKUP_DIR="${IMATRIX_BACKUP_DIR:-}"
 
 echo "=== [Stage 0] Building 3-Way Jaccard-Deduplicated Gemma 4 4-Pillar Corpora ==="
@@ -111,7 +134,7 @@ echo "=== [Stage 2] Computing 4-Pillar imatrix + --dkl-probe (chunks=${PROBE_CHU
 IMATRIX_BACKUP_PATH=""
 if [[ -n "${IMATRIX_BACKUP_DIR}" ]]; then
   mkdir -p "${IMATRIX_BACKUP_DIR}"
-  IMATRIX_BACKUP_PATH="${IMATRIX_BACKUP_DIR}/abliterated_${TARGET}.imatrix"
+  IMATRIX_BACKUP_PATH="${IMATRIX_BACKUP_DIR}/abliterated_${IMATRIX_SOURCE_TARGET}.imatrix"
 fi
 if [[ "${REUSE_IMATRIX:-0}" == "1" && -n "${IMATRIX_BACKUP_PATH}" && -s "${IMATRIX_BACKUP_PATH}" ]]; then
   echo "REUSE_IMATRIX=1: restoring ${IMATRIX_BACKUP_PATH} -> ${WORKDIR}/abliterated.imatrix"
