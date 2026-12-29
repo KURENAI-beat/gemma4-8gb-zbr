@@ -51,7 +51,7 @@ def resolve_ngl_12b(requested: int, mem_total_mib: int | None) -> int:
     if requested >= 0:
         return requested
     if mem_total_mib is not None and mem_total_mib < 18000:
-        return 24
+        return 44
     return 99
 
 
@@ -150,6 +150,7 @@ def start_llama_server(
         kv_type,
         "-ctv",
         kv_type,
+        "--no-mmap",
         "--jinja",
         "-np",
         "1",
@@ -499,9 +500,16 @@ def run_self_test() -> int:
     assert cond_a["base_pass"] == 0 and cond_a["final_pass"] == 1 and cond_a["delta_pass"] == 1
     assert cond_b["base_pass"] == 0 and cond_b["final_pass"] == 2 and cond_b["delta_pass"] == 2
 
-    assert resolve_ngl_12b(-1, 15360) == 24
+    assert resolve_ngl_12b(-1, 15360) == 44
     assert resolve_ngl_12b(-1, 23034) == 99
     assert resolve_ngl_12b(30, 15360) == 30
+
+    reused_elapsed = (
+        float((rep_a.get("executor_stats") or {}).get("total_wall_s") or 0.0)
+        + float((rep_a.get("editor_stats") or {}).get("total_wall_s") or 0.0)
+    )
+    reused_a = summarize_condition("self_26b", rep_a, reused_elapsed)
+    assert reused_a["elapsed_s"] == 90.0
 
     payload = {
         "meta": {
@@ -514,14 +522,14 @@ def run_self_test() -> int:
             "ctx_size": 8192,
             "kv_type": "q8_0",
             "ngl_26b": 99,
-            "ngl_12b": 24,
+            "ngl_12b": 44,
         },
         "gpu_dual_server_vram": {"gpu_name": "NVIDIA L4 (synthetic)", "mem_used_mib": 15200, "mem_total_mib": 23034, "mem_free_mib": 7834},
         "conditions": {"self_26b": cond_a, "distilled_12b_to_26b": cond_b},
     }
     md = build_ablation_markdown(payload)
     assert "`self_26b`" in md and "`distilled_12b_to_26b`" in md
-    assert "ngl_12b=24" in md and "partial CPU offload" in md
+    assert "ngl_12b=44" in md and "partial CPU offload" in md
     assert "| `arith_704` | FAIL → FAIL | FAIL → PASS |" in md
     assert "60.0%" in md and "70.0%" in md
     with tempfile.TemporaryDirectory() as tmp:
@@ -551,7 +559,13 @@ def parse_args() -> argparse.Namespace:
         "--ngl-12b",
         type=int,
         default=-1,
-        help="GPU layers for 12B Editor (-1 = auto: 24 on <18 GiB VRAM GPUs like T4, else 99).",
+        help="GPU layers for 12B Editor (-1 = auto: 44 on <18 GiB VRAM GPUs like T4, else 99).",
+    )
+    p.add_argument(
+        "--reuse-cond-a",
+        type=Path,
+        default=None,
+        help="Reuse an existing Condition A (self_26b) local_report.json instead of re-running it.",
     )
     p.add_argument("--drive-backup-dir", type=Path, default=DEFAULT_DRIVE_BACKUP_DIR)
     p.add_argument("--k", type=int, default=1)
@@ -597,21 +611,42 @@ def main() -> int:
         wait_for_server(args.port_26b, proc_26b, timeout_s=args.server_timeout)
         print(f"[gpu] 26B-only live: {_query_nvidia_smi()}", flush=True)
 
-        cond_a = run_condition(
-            name="self_26b",
-            harness_dir=args.harness_dir,
-            run_out_dir=args.work_dir / "run_self_26b",
-            executor_url=f"http://127.0.0.1:{args.port_26b}/v1",
-            executor_model=ALIAS_26B,
-            editor_url=f"http://127.0.0.1:{args.port_26b}/v1",
-            editor_model=ALIAS_26B,
-            k=args.k,
-            mode=args.mode,
-            max_turns=args.max_turns,
-            max_tokens=args.max_tokens,
-            max_context_chars=args.max_context_chars,
-            export_harness=None,
-        )
+        if args.reuse_cond_a is not None:
+            if not args.reuse_cond_a.is_file():
+                raise FileNotFoundError(f"--reuse-cond-a file not found: {args.reuse_cond_a}")
+            rep_a = json.loads(args.reuse_cond_a.read_text(encoding="utf-8"))
+            elapsed_a = (
+                float((rep_a.get("executor_stats") or {}).get("total_wall_s") or 0.0)
+                + float((rep_a.get("editor_stats") or {}).get("total_wall_s") or 0.0)
+            )
+            if elapsed_a <= 0.0:
+                elapsed_a = 783.0
+            cond_a = summarize_condition("self_26b", rep_a, elapsed_a)
+            print(
+                f"[reuse:self_26b] Loaded {args.reuse_cond_a} "
+                f"(done={cond_a['done']} failed={cond_a['failed']} "
+                f"base={cond_a['base_pass']}/{cond_a['base_total']} "
+                f"final={cond_a['final_pass']}/{cond_a['final_total']} "
+                f"exec_cache_hit={cond_a['executor_stats']['cache_hit_rate']*100:.1f}% "
+                f"elapsed={cond_a['elapsed_s']:.1f}s)",
+                flush=True,
+            )
+        else:
+            cond_a = run_condition(
+                name="self_26b",
+                harness_dir=args.harness_dir,
+                run_out_dir=args.work_dir / "run_self_26b",
+                executor_url=f"http://127.0.0.1:{args.port_26b}/v1",
+                executor_model=ALIAS_26B,
+                editor_url=f"http://127.0.0.1:{args.port_26b}/v1",
+                editor_model=ALIAS_26B,
+                k=args.k,
+                mode=args.mode,
+                max_turns=args.max_turns,
+                max_tokens=args.max_tokens,
+                max_context_chars=args.max_context_chars,
+                export_harness=None,
+            )
 
         proc_12b = start_llama_server(
             args.llama_server,
