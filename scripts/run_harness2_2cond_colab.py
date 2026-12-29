@@ -35,6 +35,7 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OVERLAY_DIR = REPO_ROOT / "experiments" / "harness2_local"
 DEFAULT_DRIVE_DIR = Path("/content/drive/MyDrive/gemma4_8gb_zbr_artifacts")
+DEFAULT_DRIVE_BACKUP_DIR = DEFAULT_DRIVE_DIR / "harness2_results"
 DEFAULT_MODEL_26B = DEFAULT_DRIVE_DIR / "Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf"
 DEFAULT_MODEL_12B = DEFAULT_DRIVE_DIR / "Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf"
 DEFAULT_LLAMA_SERVER = Path("/content/llama.cpp/build/bin/llama-server")
@@ -43,6 +44,15 @@ UPSTREAM_URL = "https://github.com/google-research/harness2.git"
 
 ALIAS_26B = "gemma-4-26b-a4b-8gb-zbr"
 ALIAS_12B = "gemma-4-12b-qat-8gb-zbr"
+
+
+def resolve_ngl_12b(requested: int, mem_total_mib: int | None) -> int:
+    """Resolve Editor (12B) GPU layer count; auto-offload on <18 GiB GPUs (e.g. T4)."""
+    if requested >= 0:
+        return requested
+    if mem_total_mib is not None and mem_total_mib < 18000:
+        return 24
+    return 99
 
 
 def _tail_text(path: Path, lines: int = 40) -> str:
@@ -117,6 +127,7 @@ def start_llama_server(
     log_path: Path,
     ctx_size: int = 8192,
     kv_type: str = "q8_0",
+    n_gpu_layers: int = 99,
 ) -> subprocess.Popen[bytes]:
     if not server_bin.is_file():
         raise FileNotFoundError(f"llama-server binary not found: {server_bin}")
@@ -130,7 +141,7 @@ def start_llama_server(
         "-m",
         str(model_path),
         "-ngl",
-        "99",
+        str(n_gpu_layers),
         "--flash-attn",
         "on",
         "-c",
@@ -149,7 +160,7 @@ def start_llama_server(
         "--alias",
         alias,
     ]
-    print(f"[server:{port}] Starting {alias} ({model_path.name})", flush=True)
+    print(f"[server:{port}] Starting {alias} ({model_path.name}, -ngl {n_gpu_layers})", flush=True)
     proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
     proc._log_fh = log_fh  # type: ignore[attr-defined]
     proc._log_path = log_path  # type: ignore[attr-defined]
@@ -280,12 +291,20 @@ def build_ablation_markdown(payload: dict[str, Any]) -> str:
     meta = payload.get("meta") or {}
     vram = payload.get("gpu_dual_server_vram") or {}
     conds = payload.get("conditions") or {}
+    ngl_26b = meta.get("ngl_26b", 99)
+    ngl_12b = meta.get("ngl_12b", 99)
+    offload_note = (
+        f" (partial CPU offload on 12B Editor: `ngl_12b={ngl_12b}`; weights/quant/results unaffected, wall time only)"
+        if isinstance(ngl_12b, int) and ngl_12b < 99
+        else ""
+    )
     lines = [
         "# Harness² Local 2-Condition Ablation (`Gemma-4-26B-A4B-8GB-ZBR-Q2_0`)",
         "",
         f"- **Timestamp (UTC):** `{meta.get('timestamp_utc', '')}`",
         f"- **GPU:** `{vram.get('gpu_name', 'unknown')}` "
         f"(dual-server VRAM: `{vram.get('mem_used_mib', '?')} / {vram.get('mem_total_mib', '?')} MiB`)",
+        f"- **Offload:** `ngl_26b={ngl_26b}`, `ngl_12b={ngl_12b}`{offload_note}",
         f"- **Settings:** `k={meta.get('k', 1)}`, `mode={meta.get('mode', 'sequential')}`, "
         f"`max_turns={meta.get('max_turns', 5)}`, `max_tokens={meta.get('max_tokens', 1024)}`, "
         f"`max_context_chars={meta.get('max_context_chars', 14000)}`, `ctx={meta.get('ctx_size', 8192)}` (`{meta.get('kv_type', 'q8_0')}`), `serial_queue=True`",
@@ -480,13 +499,29 @@ def run_self_test() -> int:
     assert cond_a["base_pass"] == 0 and cond_a["final_pass"] == 1 and cond_a["delta_pass"] == 1
     assert cond_b["base_pass"] == 0 and cond_b["final_pass"] == 2 and cond_b["delta_pass"] == 2
 
+    assert resolve_ngl_12b(-1, 15360) == 24
+    assert resolve_ngl_12b(-1, 23034) == 99
+    assert resolve_ngl_12b(30, 15360) == 30
+
     payload = {
-        "meta": {"timestamp_utc": "2026-12-29T00:00:00Z", "k": 1, "mode": "sequential", "max_turns": 5, "max_tokens": 1024, "max_context_chars": 14000, "ctx_size": 8192, "kv_type": "q8_0"},
+        "meta": {
+            "timestamp_utc": "2026-12-29T00:00:00Z",
+            "k": 1,
+            "mode": "sequential",
+            "max_turns": 5,
+            "max_tokens": 1024,
+            "max_context_chars": 14000,
+            "ctx_size": 8192,
+            "kv_type": "q8_0",
+            "ngl_26b": 99,
+            "ngl_12b": 24,
+        },
         "gpu_dual_server_vram": {"gpu_name": "NVIDIA L4 (synthetic)", "mem_used_mib": 15200, "mem_total_mib": 23034, "mem_free_mib": 7834},
         "conditions": {"self_26b": cond_a, "distilled_12b_to_26b": cond_b},
     }
     md = build_ablation_markdown(payload)
     assert "`self_26b`" in md and "`distilled_12b_to_26b`" in md
+    assert "ngl_12b=24" in md and "partial CPU offload" in md
     assert "| `arith_704` | FAIL → FAIL | FAIL → PASS |" in md
     assert "60.0%" in md and "70.0%" in md
     with tempfile.TemporaryDirectory() as tmp:
@@ -509,6 +544,14 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out-dir", type=Path, default=REPO_ROOT / "results")
     p.add_argument("--ctx-size", type=int, default=8192)
     p.add_argument("--kv-type", default="q8_0")
+    p.add_argument("--ngl-26b", type=int, default=99)
+    p.add_argument(
+        "--ngl-12b",
+        type=int,
+        default=-1,
+        help="GPU layers for 12B Editor (-1 = auto: 24 on <18 GiB VRAM GPUs like T4, else 99).",
+    )
+    p.add_argument("--drive-backup-dir", type=Path, default=DEFAULT_DRIVE_BACKUP_DIR)
     p.add_argument("--k", type=int, default=1)
     p.add_argument("--mode", default="sequential", choices=("sequential", "parallel", "both"))
     p.add_argument("--max-turns", type=int, default=5)
@@ -528,6 +571,14 @@ def main() -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     bundle_dir = args.out_dir / "harness2_distilled_26b_bundle"
 
+    initial_gpu = _query_nvidia_smi()
+    mem_total_mib = initial_gpu.get("mem_total_mib") if isinstance(initial_gpu.get("mem_total_mib"), int) else None
+    ngl_12b = resolve_ngl_12b(args.ngl_12b, mem_total_mib)
+    print(
+        f"[gpu] Detected {initial_gpu} -> ngl_26b={args.ngl_26b}, ngl_12b={ngl_12b}",
+        flush=True,
+    )
+
     proc_26b: subprocess.Popen[bytes] | None = None
     proc_12b: subprocess.Popen[bytes] | None = None
     try:
@@ -539,21 +590,10 @@ def main() -> int:
             log_path=args.work_dir / "server_8080_26b.log",
             ctx_size=args.ctx_size,
             kv_type=args.kv_type,
-        )
-        proc_12b = start_llama_server(
-            args.llama_server,
-            args.model_12b,
-            port=8081,
-            alias=ALIAS_12B,
-            log_path=args.work_dir / "server_8081_12b.log",
-            ctx_size=args.ctx_size,
-            kv_type=args.kv_type,
+            n_gpu_layers=args.ngl_26b,
         )
         wait_for_server(8080, proc_26b, timeout_s=args.server_timeout)
-        wait_for_server(8081, proc_12b, timeout_s=args.server_timeout)
-
-        vram = _query_nvidia_smi()
-        print(f"[gpu] Both servers live: {vram}", flush=True)
+        print(f"[gpu] 26B-only live: {_query_nvidia_smi()}", flush=True)
 
         cond_a = run_condition(
             name="self_26b",
@@ -570,6 +610,21 @@ def main() -> int:
             max_context_chars=args.max_context_chars,
             export_harness=None,
         )
+
+        proc_12b = start_llama_server(
+            args.llama_server,
+            args.model_12b,
+            port=8081,
+            alias=ALIAS_12B,
+            log_path=args.work_dir / "server_8081_12b.log",
+            ctx_size=args.ctx_size,
+            kv_type=args.kv_type,
+            n_gpu_layers=ngl_12b,
+        )
+        wait_for_server(8081, proc_12b, timeout_s=args.server_timeout)
+
+        vram = _query_nvidia_smi()
+        print(f"[gpu] Both servers live: {vram}", flush=True)
 
         cond_b = run_condition(
             name="distilled_12b_to_26b",
@@ -592,6 +647,8 @@ def main() -> int:
                 "timestamp_utc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
                 "model_26b": str(args.model_26b),
                 "model_12b": str(args.model_12b),
+                "ngl_26b": args.ngl_26b,
+                "ngl_12b": ngl_12b,
                 "k": args.k,
                 "mode": args.mode,
                 "max_turns": args.max_turns,
@@ -614,6 +671,17 @@ def main() -> int:
         print(f"\n[done] Wrote {out_json}", flush=True)
         print(f"[done] Wrote {out_md}", flush=True)
         print(f"[done] Exported bundle -> {bundle_dir}", flush=True)
+
+        if args.drive_backup_dir.parent.is_dir():
+            args.drive_backup_dir.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(out_json, args.drive_backup_dir / out_json.name)
+            shutil.copy2(out_md, args.drive_backup_dir / out_md.name)
+            if bundle_dir.is_dir():
+                dst_bundle = args.drive_backup_dir / bundle_dir.name
+                if dst_bundle.exists():
+                    shutil.rmtree(dst_bundle)
+                shutil.copytree(bundle_dir, dst_bundle)
+            print(f"[backup] Copied results & bundle -> {args.drive_backup_dir}", flush=True)
         return 0
     finally:
         print("[cleanup] Stopping llama-server processes...", flush=True)
