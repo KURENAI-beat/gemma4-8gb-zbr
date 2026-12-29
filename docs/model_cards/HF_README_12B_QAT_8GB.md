@@ -54,11 +54,11 @@ Separate `26B-A4B` MoE weights are published in their own dedicated repository s
 
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf` | `~5.7 GiB` *(exact: `[TBD]`)* | **6GB–8GB VRAM** (RTX 3060 Laptop 6GB / multi-app 8GB) | Compact `imatrix` build (`token_embd.weight` in `Q6_K`) |
-| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `~6.48 GiB` *(exact: `[TBD: results/colab_12b_qat.json]`)* | **8GB VRAM** (RTX 4060 Laptop / Desktop, Offload 0) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured `--dkl-probe` sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, `STAGE4_MODE=none` |
-| `Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf` | `~8.4 GiB` *(exact: `[TBD]`)* | **10GB–12GB VRAM** (RTX 3080 10GB / 3060 12GB / 4070 12GB) | Mid-range desktop GPU tier |
-| `Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf` | `~9.8 GiB` *(exact: `[TBD]`)* | **12GB–16GB VRAM** | High-precision 6-bit build |
-| `Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf` | `~12.6 GiB` *(exact: `[TBD]`)* | **16GB+ VRAM / Mac 16GB–24GB Unified** | Near-lossless 8-bit QAT reference build |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf` | **`5.6691 GiB`** (`6,087,101,440 B`) | **6GB–8GB VRAM** (RTX 3060 Laptop 6GB / multi-app 8GB) | Compact `imatrix` build (`token_embd.weight` in `Q6_K`) |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | **`6.4745 GiB`** (`6,951,992,320 B`) | **8GB VRAM** (RTX 4060 Laptop / Desktop, verify ctx/KV on Bazzite) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured `--dkl-probe` sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, `STAGE4_MODE=none` |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf` | **`7.9603 GiB`** (`8,547,281,920 B`) | **10GB–12GB VRAM** (RTX 3080 10GB / 3060 12GB / 4070 12GB) | Mid-range desktop GPU tier |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf` | **`9.1140 GiB`** (`9,786,035,200 B`) | **12GB–16GB VRAM** | High-precision 6-bit build |
+| `Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf` | **`11.5725 GiB`** (`12,425,866,240 B`) | **16GB+ VRAM / Mac 16GB–24GB Unified** | Near-lossless 8-bit QAT reference build |
 
 ---
 
@@ -101,21 +101,27 @@ with open(p, 'rb') as f:
 
 ## Benchmarks & Evaluation Gate
 
-> `[TBD: populate from results/colab_12b_qat.json and results/rtx4060_silicon.json]`
+### Hard Integrity & Speed Metrics (`results/colab_12b_qat.json` + RTX 4060 `[TBD]`)
 
-| Metric | Value | Target / Reference |
-| :--- | :---: | :---: |
-| GGUF Size (Exact Bytes) | `[TBD]` | `~6.48 GiB` (`<= 6.55 GiB`) |
-| Stage 4 Mode | `none` | Post-quant scale refit disabled per Run 3 ablation |
-| Peak VRAM (`-c 16384 -ctk q8_0 -ctv q8_0 --flash-attn on -ngl 99`, RTX 4060 Laptop 8,188 MiB) | `[TBD]` | `<= 7,800 MiB` (`16k q8_0 KV = 306.0 MiB`) |
-| Decode Throughput (`tg128`, RTX 4060 Laptop) | `[TBD]` | `~29–35 tok/s` |
-| Prefill Throughput (`pp512`, RTX 4060 Laptop) | `[TBD]` | — |
-| Untouched Holdout Mean KLD (vs Abliterated BF16 Teacher) | `[TBD]` | Reported honestly |
-| Holdout PPL | `[TBD]` | Reported honestly |
-| Compliance Refusal Rate (20 prompts) | `[TBD]` | `<= 5%` |
-| Gemma 4 `<channel\|>` + `<turn\|>` Closure (20 prompts) | `[TBD]` | `>= 95%` |
-| Gemma 4 Native `<\|tool_call>` Syntax Rate (8 prompts) | `[TBD]` | Reported vs baseline |
-| `chat_template` SHA-256 Exact Match | `[TBD]` | `True` |
+| Metric | Colab `L4` (`sm_89`) | Dell G15 RTX 4060 Laptop (`8,188 MiB`) | Target / Reference |
+| :--- | :---: | :---: | :---: |
+| GGUF Size (Exact Bytes) | **`6.4745 GiB`** (`6,951,992,320 B`) | Same | `<= 6.55 GiB` (**PASS**) |
+| Stage 4 Mode | `none` | Same | Post-quant scale refit disabled per Run 3 ablation |
+| Tied Embeddings & MM Leak | `tied=True`, `mm_leak=0` | Same | `True`, `0` (**PASS**) |
+| `chat_template` SHA-256 Match | Exact (`ae53464b...`) | Same | `True` (**PASS**) |
+| Legacy Tag Contamination | `0.0` | `[TBD]` | `0.0` (**PASS**) |
+| Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | `[TBD]` | `<= 0.05` (**PASS**) |
+| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | `[TBD]` | `8/8` (**PASS**) |
+| Decode / Prefill (`tg128` / `pp512`) | **`32.6`** / **`1,957.86 tok/s`** | `[TBD: results/rtx4060_silicon.json]` | `>= 30 tok/s` |
+| Peak VRAM (`16k q8_0` KV) | `7,800.0 MiB` *(0 MiB margin vs 7,800 cap)* | `[TBD: sweep 16k/12k/8k, q8_0/q4_0]` | `<= 7,800 MiB` (verify real silicon!) |
+
+### Quality & Sampling Distribution (vs `abliterated_bf16_teacher`)
+
+| Metric | Value | Note |
+| :--- | :---: | :--- |
+| Holdout KLD (`median` / `mean` / `p99`) | **`0.0329`** / `0.2641` / `3.7926` | Quantized `~4.5 bpw` vs abliterated BF16 teacher (`<= 0.045` gate applies to Stage 1 BF16 vs Stock) |
+| Closure @ `temp=0.1` (`direct` / `think`) | **`1.00` (`10/10`)** / `0.60` (`6/10`) | Overall `0.80`; 3 think failures were repetition loops without repeat penalty |
+| Closure @ Recommended (`temp=0.6`, `rep=1.05`) | `[TBD: results/rtx4060_silicon.json]` | Re-measured on Bazzite real silicon |
 
 ---
 
