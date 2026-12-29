@@ -544,6 +544,8 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out-dir", type=Path, default=REPO_ROOT / "results")
     p.add_argument("--ctx-size", type=int, default=8192)
     p.add_argument("--kv-type", default="q8_0")
+    p.add_argument("--port-26b", type=int, default=18080)
+    p.add_argument("--port-12b", type=int, default=18081)
     p.add_argument("--ngl-26b", type=int, default=99)
     p.add_argument(
         "--ngl-12b",
@@ -585,23 +587,23 @@ def main() -> int:
         proc_26b = start_llama_server(
             args.llama_server,
             args.model_26b,
-            port=8080,
+            port=args.port_26b,
             alias=ALIAS_26B,
-            log_path=args.work_dir / "server_8080_26b.log",
+            log_path=args.work_dir / f"server_{args.port_26b}_26b.log",
             ctx_size=args.ctx_size,
             kv_type=args.kv_type,
             n_gpu_layers=args.ngl_26b,
         )
-        wait_for_server(8080, proc_26b, timeout_s=args.server_timeout)
+        wait_for_server(args.port_26b, proc_26b, timeout_s=args.server_timeout)
         print(f"[gpu] 26B-only live: {_query_nvidia_smi()}", flush=True)
 
         cond_a = run_condition(
             name="self_26b",
             harness_dir=args.harness_dir,
             run_out_dir=args.work_dir / "run_self_26b",
-            executor_url="http://127.0.0.1:8080/v1",
+            executor_url=f"http://127.0.0.1:{args.port_26b}/v1",
             executor_model=ALIAS_26B,
-            editor_url="http://127.0.0.1:8080/v1",
+            editor_url=f"http://127.0.0.1:{args.port_26b}/v1",
             editor_model=ALIAS_26B,
             k=args.k,
             mode=args.mode,
@@ -614,14 +616,14 @@ def main() -> int:
         proc_12b = start_llama_server(
             args.llama_server,
             args.model_12b,
-            port=8081,
+            port=args.port_12b,
             alias=ALIAS_12B,
-            log_path=args.work_dir / "server_8081_12b.log",
+            log_path=args.work_dir / f"server_{args.port_12b}_12b.log",
             ctx_size=args.ctx_size,
             kv_type=args.kv_type,
             n_gpu_layers=ngl_12b,
         )
-        wait_for_server(8081, proc_12b, timeout_s=args.server_timeout)
+        wait_for_server(args.port_12b, proc_12b, timeout_s=args.server_timeout)
 
         vram = _query_nvidia_smi()
         print(f"[gpu] Both servers live: {vram}", flush=True)
@@ -630,9 +632,9 @@ def main() -> int:
             name="distilled_12b_to_26b",
             harness_dir=args.harness_dir,
             run_out_dir=args.work_dir / "run_distilled_12b_to_26b",
-            executor_url="http://127.0.0.1:8080/v1",
+            executor_url=f"http://127.0.0.1:{args.port_26b}/v1",
             executor_model=ALIAS_26B,
-            editor_url="http://127.0.0.1:8081/v1",
+            editor_url=f"http://127.0.0.1:{args.port_12b}/v1",
             editor_model=ALIAS_12B,
             k=args.k,
             mode=args.mode,
