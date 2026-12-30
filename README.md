@@ -6,8 +6,8 @@
 An end-to-end, reproducible pipeline for building **8GB-VRAM resident** `Gemma-4-26B-A4B` (Sparse MoE — both **non-abliterated Clean** and **Uncensored**) and `Gemma-4-12B-QAT` (Dense) standard GGUF models runnable out-of-the-box in **unmodified stock `llama.cpp`, Ollama, and LM Studio** with zero custom inference kernels and zero `704 -> 768` tensor padding.
 
 > **8GB VRAM OS & Runtime Disclosure (Read First):**
-> - **Linux 8GB (`~0.42–0.55 GiB` OS idle baseline) + `-ub 64`:** Verified on physical **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with unmodified stock `llama.cpp b13559` and Ollama — **`26B ThinkA-6600M` (`6.4435 GiB`)** runs `16K q8_0` at **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`, `94.1 tok/s` performance profile)**; **`12B-QAT` (`6.4745 GiB`)** runs `16K q8_0` at **`7,712 MiB` (`31.5 tok/s`)**.
-> - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline):** `16K q8_0` will typically spill into shared system RAM. Use **`8K q8_0` or `8K–16K q4_0` KV cache** together with **`-ub 64`** (`llama.cpp`) or `PARAMETER num_batch 64` (Ollama).
+> - **Linux 8GB (`~0.42–0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with unmodified stock `llama.cpp b13559` and Ollama — **`26B ThinkA-6600M` (`6.4435 GiB`)** loads and generates at `-c 16384` `q8_0` setting with **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`, `94.1 tok/s` `llama-bench tg128` performance profile / `~88 tok/s` real streaming)**; **`12B-QAT` (`6.4745 GiB`)** runs `-c 16384` `q8_0` at **`7,712 MiB` (`31.5 tok/s`)**. *(Note: this verifies `-c 16384` allocation & short-prompt generation; near-16K ~14K–15K full-prompt fill stability is scheduled as a 2-minute follow-up check in [`docs/MUSE_14K_FILL_CHECK.md`](docs/MUSE_14K_FILL_CHECK.md).)*
+> - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline — UNTESTED):** `16K q8_0` will likely spill into shared system RAM on Windows. Suggested starting candidates (no guarantee of `Offload=0`): **`8K q8_0` or `8K–16K q4_0` KV cache** together with **`-ub 64`** (`llama.cpp`) or `PARAMETER num_batch 64` (Ollama).
 > - **Always pass `-ub 64` on 8GB GPUs:** Stock `llama.cpp` defaults to `-ub 512` (~533 MiB compute buffer), which explains why headless L4 `12B` (`-ub 512`) peaked at `7,800 MiB` while desktop RTX 4060 (`-ub 64`) peaked at `7,712 MiB`. All Peak VRAM numbers below report **GPU-wide `nvidia-smi memory.used`** (including OS baseline on desktop Linux).
 
 ---
@@ -23,7 +23,7 @@ Measured via [`scripts/run_external_benchmarks.py`](scripts/run_external_benchma
 | **`26B-A4B Ablit ThinkA-6600M` *(8GB Speed Hero)*** | **`6.44 GiB`** | **`94.1 tok/s`** (`16K q8_0` `7,549 MiB`) | **`87/100` (`87.0%`, `[79.0, 92.2]`)** | **`89/100` (`89.0%`, `[81.4, 93.8]`)** | **`122/164` (`74.4%`, `[67.2, 80.5]`)** |
 | **`26B-A4B Clean ThinkA-6600M` *(8GB Non-Ablit)*** | **`6.44 GiB`** | **`~94 tok/s`** *(same tensor layout)* | **`86/100` (`86.0%`, `[77.9, 91.5]`)** | **`85/100` (`85.0%`, `[76.7, 90.7]`)** | **`120/164` (`73.2%`, `[65.9, 79.4]`)** |
 
-**Takeaway:** The two 8GB heroes are genuinely complementary: **`12B-QAT`** leads on coding (`79.3%` vs `74.4%`) and math precision (`91.0%` Direct), while **`26B ThinkA-6600M`** runs **`3×` faster** (`94.1 tok/s` vs `31.5 tok/s` on RTX 4060) and reaches **`89.0%` on `GSM8K Think512`** (within `-3.0 pp` of `15.64 GiB` `Q4_K_M`). Clean and Uncensored `26B ThinkA` are statistically indistinguishable across both benchmarks.
+**Honest 26B vs. 12B Takeaway:** Do **not** expect `6.44 GiB` `26B ThinkA` (`~2.18 bpw`) to match `15.64 GiB` `Q4_K_M` quality: on `HumanEval FULL`, `26B ThinkA` drops **`-15.2 pp`** vs `26B Q4_K_M` (`89.6% -> 74.4%`) and sits **`-4.9 pp`** below `12B-QAT` (`79.3%`). The practical division is clear: **`12B-QAT` is our precision/coding hero** (`79.3%` HumanEval, `91.0%` GSM8K Direct), while **`26B ThinkA-6600M` is our speed-first MoE hero** (`~3×` faster at `94.1 tok/s tg128` / `~88 tok/s` streaming on RTX 4060 Linux, `89.0%` GSM8K Think512). Clean and Uncensored `26B ThinkA` score within statistical noise of each other.
 
 ---
 
@@ -39,8 +39,11 @@ To separate Stage 1 abliteration drift from Stage 3–4 quantization drift (`res
 | `26B Ablit ThinkA-6600M` (`6.44 GiB`) | `1,465.18` | `1.1527` | `1.1358` | `50.54%` |
 | `12B-QAT Ablit Q4_K_M` (`6.47 GiB`) vs `Q8_0` (`12.10 GiB`) | `2,809.87` vs `2,851.38` | — | — | — |
 
-- Stage 1 oblique abliteration introduces only **`0.1114` Mean KLD** (~1/10th of 2-bit quantization drift), and `26B Ablit ThinkA` adds only `+0.0037` Mean KLD over non-abliterated `26B Clean ThinkA`.
-- High absolute bare-Wikipedia PPL on Gemma 4 `-it` checkpoints (`~730` on `26B BF16`, `~2,851` on `12B Q8_0`) is expected for instruction-tuned chat models evaluated without chat-template wrapping.
+- **Exact `llama-perplexity` Reproduction Conditions:** All PPL/KLD rows above were evaluated identically with unmodified stock `llama.cpp` (`e5a20b0c`) on raw `Salesforce/wikitext` `wikitext-2-raw-v1` `test` split (`data/wikitext2_test.raw`, no chat-template wrapping, default tokenizer BOS/EOS):
+  - Full PPL (`570` chunks): `llama-perplexity -m <model.gguf> -f data/wikitext2_test.raw -c 512 -ngl 99`
+  - KLD (`48` chunks / `24,576` tokens): `llama-perplexity -m <model.gguf> -f data/wikitext2_test.raw -c 512 --chunks 48 -ngl 99 --kl-divergence --kl-divergence-base <bf16.logits>` (where `<bf16.logits>` was dumped with identical `-c 512 --chunks 48 --save-all-logits`).
+- Stage 1 oblique abliteration introduces **`0.1114` Mean KLD** (`Top-1 83.02%`) vs Stock BF16, whereas 2-bit quantization introduces `1.1490–1.1527`. *(Note: `12B-QAT` Stock BF16 vs Ablit BF16 KLD was not separately run; `12B Q4_K_M` vs `12B Q8_0` bare-WT2 PPL is shown for reference.)*
+- Bare raw-WikiText PPL is unusually high even on unmodified Stock BF16 (`730.62` on `26B BF16`, `2,851.38` on `12B Q8_0`) under the exact `-c 512` raw-text command above; therefore, compare **relative PPL deltas and KLD against same-condition Stock BF16**, not absolute PPL against base non-`-it` models.
 
 ---
 
@@ -55,13 +58,13 @@ Single-command `llama-quantize` on non-abliterated `Gemma-4-26B-A4B` (`6.4435 Gi
 | **`@saim-x / #34834` (`b6a1e05b`, 6-seed RMS ALS + ternary-safe)** | `610 s` | `1,358.82` (`-25.8%`) | `1.1490 / 0.9199 / 5.2316` (`-37.6%`) | `50.38%` | **`CUDA0 85/85 OK`**, **`CPU 85/85 OK`** |
 | `ours` (12-seed `amax` ALS, `patches/llama_cpp_q2_0_signed_als.patch`) | `927 s` | `1,411.41` (`-23.0%`) | `1.1529 / 0.9226 / 5.1731` (`-37.4%`) | `50.17%` | **`CUDA0 85/85 OK`**, **`CPU 85/85 OK`** |
 
-**Honest Engineering Conclusion:** All three improved `Q2_0` encoders crush `master` (`-37%` to `-38%` Mean KLD, `+10.5 pp` Top-1), while **`PR #33935` is fastest (`563 s`) and highest-accuracy overall** and **`@saim-x/#34834` matches within ~1 SE while preserving ternary QAT fast-path + non-imatrix support**. Our 12-seed ALS is slower (`927 s`) with no accuracy advantage, so we are **not opening a duplicate PR** — instead, we are contributing this real-model validation report directly to **`ggml-org/llama.cpp` Issue `#34834` & PR `#33935`** ([`docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`](docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md)).
+**Honest Engineering Conclusion (Single-Model Result on `Gemma-4-26B-A4B`):** On this model under identical conditions, all three improved `Q2_0` encoders substantially beat `master` (`-37%` to `-38%` Mean KLD, `+10.5 pp` Top-1). **`PR #33935`** achieved the best Mean KLD (`1.1386`), Full PPL (`1,312.96`), Top-1 (`50.52%`), and fastest quant time (`563 s`); **`@saim-x/#34834`** matched within ~1 SE (`1.1490`) while preserving ternary QAT fast-path + non-imatrix support; **`ours`** (12-seed ALS) had the lowest `P99 KLD` (`5.1731`) but was slower (`927 s`) with no Mean KLD / PPL gain. We do not claim universal optimality across other models, and we are **not opening a duplicate PR** — instead, we are posting this real-model benchmark + `CUDA0` verification directly to **`ggml-org/llama.cpp` Issue `#34834` & PR `#33935`** ([`docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`](docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md)).
 
 ---
 
 ## Internal Diagnostic Gates & Real-Silicon RTX 4060 Summary
 
-> *Note on small-N diagnostic gates:* Below, `<|tool_call>` (`N=8`) checks native Gemma 4 tool-call syntax formatting, Thinking (`N=10` / `6` numeric) checks closure and loop absence, and Refusal (`N=20`) is a mild compliance sanity check (note: even non-abliterated `26B Clean ThinkA` scored `0/20` on these 20 prompts, so `0/20` does **not** prove universal refusal removal). For general capability, rely on the `GSM8K N=100` and `HumanEval N=164` table above.
+> *Note on small-N diagnostic gates:* Below, `<|tool_call>` (`N=8`) checks native Gemma 4 tool-call syntax formatting only (end-to-end multi-turn tool accuracy is unmeasured); Thinking (`N=10` / `6` numeric) checks closure and loop absence; Refusal (`N=20`) is a mild compliance sanity check where **even non-abliterated `26B Clean ThinkA` scored `0/20`**, so `0/20` does **not** prove uncensoring effectiveness. For general capability, rely on `GSM8K N=100` and `HumanEval N=164` above.
 
 | Model / Variant | Size | L4 `16K q8_0` Peak VRAM | RTX 4060 `8,188 MiB` (`-ub 64`, Linux) | Decode `tg128` | `<\|tool_call>` (`N=8` syntax) | Holdout KLD vs Ablit BF16 (`med / mean`) | Thinking ON (`rec_2048` / `budget512`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -73,12 +76,20 @@ Single-command `llama-quantize` on non-abliterated `Gemma-4-26B-A4B` (`6.4435 Gi
 | `26B-A4B Strict-Q2_0` *(chat/RP sub-variant)* | `6.1718 GiB` | **`7,468.0 MiB` PASS** | — | `125.2 tok/s` (L4) | `1/8` *(trade-off)* | `0.8019` / `1.4411` | `0/10` *(direct `9/10`)* |
 
 - **Why `ThinkA-6600M` cured 26B Thinking (`docs/26B_THINKING_ROOT_CAUSE_2026-12-30.md`):** Pinning always-active `attn_(q|k|v|output)` to `Q4_K` and shared `ffn_(gate|up|down)` to `IQ4_NL` (instead of letting `--target-scoring estimated` crush them into `IQ1_M`/`IQ2_XXS`) cut `mean_kld` by **`-46.4%` (`0.9494 -> 0.5092`)**, dropped `16K q8_0` Peak VRAM to **`7,549–7,589 MiB` on RTX 4060**, and restored Thinking-ON from `2/10` collapse to **`10/10` closure & `6/6` numeric accuracy**.
-- **2-bit Mental Arithmetic Caveat:** At `~2.18 bpw`, multi-digit mental arithmetic without tools can still be off by a few units (e.g., `704 ÷ 256` remainder `188` vs `192` observed on RTX 4060); use native `<|tool_call>` with a Python/calculator tool for exact arithmetic.
+- **Reproducible Arithmetic Error Note:** On `26B ThinkA-6600M`, a reproducible mental-arithmetic error was observed across seeds `1/2/3/42/100` (`704 ÷ 256` remainder `188` instead of `192`; exact root cause unisolated). Use a Python/calculator tool for exact arithmetic.
+
+### Artifact Provenance Table (Exact Build Lineage & SHA-256)
+
+| Artifact | Size (Bytes) | Encoder | `imatrix` | Build Method | SHA-256 |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf` | `6,918,628,800` | `ours` 12-seed ALS (`ffn_down_exps`) | `abliterated_26b_moe.imatrix` (`109 MB`) | Explicit pins + byte-exact 30-layer `ffn_down_exps` transplant (same Stage 1 weights) | `90b9fb84f19346410a9f867d8dc13972fa399b3eb061b8e7851d2dce76c91dce` |
+| `Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf` *(Clean)* | `6,918,616,288` | **`PR #33935`** (`84cbfa45`) | `clean_26b_moe.imatrix` (`b53a571c...`) | **Single-command `llama-quantize`** (explicit pins, zero transplant) | `9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05` *(verifying Colab rebuild)* |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `6,951,992,320` | Stock `llama-quantize` (`--dkl-probe`) | `abliterated_12b_qat.imatrix` | Single-command `llama-quantize --target-size 6630M` (`STAGE4_MODE=none`) | *(recorded on HF staging)* |
 
 ### 8GB Runtime Quick Notes
 - **Always pass `-ub 64`** in `llama.cpp` on 8GB GPUs.
-- **Linux 8GB (`~0.5 GiB` OS idle):** `-c 16384 -ctk q8_0 -ctv q8_0 -ub 64` fits both `26B ThinkA-6600M` (`7,549–7,589 MiB`) and `12B-QAT` (`7,712 MiB`).
-- **Windows 11 8GB (`1.0–1.5 GiB` WDDM idle):** start with `-c 8192 -ctk q8_0 -ctv q8_0 -ub 64` or `-c 16384 -ctk q4_0 -ctv q4_0 -ub 64`.
+- **Linux 8GB (`~0.42–0.55 GiB` OS idle — Verified):** `-c 16384 -ctk q8_0 -ctv q8_0 -ub 64` loads and generates on both `26B ThinkA-6600M` (`7,549–7,589 MiB`, `94.1 tok/s tg128` / `~88 tok/s` streaming) and `12B-QAT` (`7,712 MiB`, `31.5 tok/s`).
+- **Windows 11 8GB (`1.0–1.5 GiB` WDDM idle — Untested, Suggested Starting Candidates):** start with `-c 8192 -ctk q8_0 -ctv q8_0 -ub 64` or `-c 16384 -ctk q4_0 -ctv q4_0 -ub 64` (no guarantee of `Offload=0`).
 - **Thinking control:** For Thinking ON, use `temp=0.6, top-p=0.95, min-p=0.01, repeat-penalty=1.05` with `-n 2048` or `--reasoning-budget 512`. For instant Non-Thinking replies, pass `--reasoning-budget 0` (`llama-server`), run `/set nothink` (Ollama interactive), or pass `"think": false` (Ollama API).
 
 ---

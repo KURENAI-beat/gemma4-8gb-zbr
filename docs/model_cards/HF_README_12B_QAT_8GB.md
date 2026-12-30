@@ -24,8 +24,8 @@ tags:
 # Gemma-4-12B-QAT Uncensored — 8GB VRAM High-Precision GGUF (`ZBR-Q4_K_M`)
 
 > **8GB VRAM OS & Runtime Disclosure (Read First):**
-> - **Linux 8GB (`~0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with unmodified stock `llama.cpp` and Ollama — `6.4745 GiB` runs `16K q8_0` at **`7,712 MiB` GPU-wide peak (`Offload=0`, `31.5 tok/s`)** and Ollama `num_ctx 16384` at **`6,788 MiB`** (whereas stock `Q4_K_M` `6.9 GB` OOMed on the same GPU).
-> - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline):** `16K q8_0` will typically spill into shared system RAM. Start with **`8K q8_0` or `8K–16K q4_0` KV cache** + **`-ub 64`** (`llama.cpp`) / `PARAMETER num_batch 64` (Ollama).
+> - **Linux 8GB (`~0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with unmodified stock `llama.cpp` and Ollama — `6.4745 GiB` runs `-c 16384` `q8_0` at **`7,712 MiB` GPU-wide peak (`Offload=0`, `31.5 tok/s` `tg128`)** and Ollama `num_ctx 16384` at **`6,788 MiB`** (on this same Bazzite RTX 4060 with `554 MiB` idle, a `6.9 GB` `Q4_K_M` build OOMed at `16K`).
+> - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline — UNTESTED):** `16K q8_0` will likely spill into shared system RAM. Suggested starting candidates (unverified, no guarantee of `Offload=0`): **`8K q8_0` or `8K–16K q4_0` KV cache** + **`-ub 64`** (`llama.cpp`) / `PARAMETER num_batch 64` (Ollama).
 > - **Why L4 peaked higher (`7,800 MiB`) than desktop RTX 4060 (`7,712 MiB`):** L4 was measured at stock `-ub 512` (~533 MiB compute buffer), whereas RTX 4060 used `-ub 64`. All Peak VRAM values report **GPU-wide `nvidia-smi memory.used`**.
 
 High-precision **dense `Gemma-4-12B-QAT`** (`~4.5 bpw`, tied `token_embd.weight` protected at `Q6_K`) packed into a **single `6.4745 GiB` standard GGUF** — our **highest-accuracy 8GB model** (`GSM8K 91.0% Direct / 90.0% Think512`, `HumanEval FULL 79.3%`), runnable out-of-the-box in stock **`llama.cpp`**, **Ollama**, and **LM Studio**.
@@ -75,7 +75,7 @@ Measured via [`scripts/run_external_benchmarks.py`](https://github.com/KURENAI-b
 
 ### 2. Real-Silicon RTX 4060 (`8,188 MiB`) & Diagnostic Gates (`results/colab_12b_qat.json`, `results/rtx4060_silicon.json`)
 
-> *Small-N disclosure:* `<|tool_call>` (`N=8`) checks syntax formatting only; Refusal (`N=20`) is a mild compliance sanity check and does not prove universal refusal removal.
+> *Small-N & Uncensoring Disclosure:* `<|tool_call>` (`N=8`) checks syntax formatting only (end-to-end tool accuracy unmeasured); Refusal (`N=20`) is a mild sanity check that does **not** prove uncensoring effectiveness (our Clean `26B` control also scored `0/20` on these same 20 prompts).
 
 | Metric | Colab `L4` (`-ub 512`) | Dell G15 RTX 4060 (`8,188 MiB`, Linux `554 MiB` base, `-ub 64`) |
 | :--- | :---: | :---: |
@@ -126,7 +126,7 @@ with open(p, 'rb') as f:
 
 ## Quick Start
 
-> **Important 8GB VRAM Tip:** Always pass **`-ub 64`**. On **Windows 11 8GB**, start with `-c 8192 -ctk q8_0 -ctv q8_0` or `-c 16384 -ctk q4_0 -ctv q4_0`. On **Linux 8GB**, `-c 16384 -ctk q8_0 -ctv q8_0` fits with `Offload=0`.
+> **Important 8GB VRAM Tip:** Always pass **`-ub 64`**. On **Windows 11 8GB (untested)**, suggested starting candidates (no guarantee of `Offload=0`) are `-c 8192 -ctk q8_0 -ctv q8_0` or `-c 16384 -ctk q4_0 -ctv q4_0`. On **Linux 8GB (verified)**, `-c 16384 -ctk q8_0 -ctv q8_0` fits with `Offload=0`.
 
 ### `llama.cpp`
 

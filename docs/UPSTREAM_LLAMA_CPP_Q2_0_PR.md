@@ -1,6 +1,6 @@
 # Upstream Validation Report for `ggml-org/llama.cpp` Issue `#34834` & PR `#33935`
 
-> **Submission Strategy (`2026-12-30`):** Do **NOT** open a duplicate PR. Upstream already has open **PR `#33935`** and **Issue `#34834`** (`@saim-x`, branch `fix/q2-0-signed-4level`). Our 4-way real-model `Gemma-4-26B-A4B` (`ne[0] = 704`) benchmark shows that **`PR #33935`** is fastest and lowest KLD/PPL overall, **`@saim-x / #34834`** matches within ~1 SE while preserving ternary QAT fast-path + non-imatrix support, and our experimental 12-seed `amax` ALS (`patches/llama_cpp_q2_0_signed_als.patch`) is slower with no accuracy gain.
+> **Submission Strategy (`2026-12-30`):** Do **NOT** open a duplicate PR. Upstream already has open **PR `#33935`** and **Issue `#34834`** (`@saim-x`, branch `fix/q2-0-signed-4level`). Under identical conditions on `Gemma-4-26B-A4B`, **`PR #33935`** showed the best Mean KLD (`1.1386`), Full PPL (`1,312.96`), Top-1 (`50.52%`), and fastest quant time (`563 s`), while **`@saim-x / #34834`** matched within ~1 SE (`1.1490`) and preserves ternary QAT fast-path + non-imatrix support; our experimental 12-seed `amax` ALS had the lowest `P99 KLD` (`5.1731`) but was slower (`927 s`) with no Mean KLD / PPL gain.
 >
 > Post the section below directly as a supporting third-party validation comment on **Issue `#34834`** (and cross-link **PR `#33935`**).
 
@@ -19,7 +19,9 @@ We ran an end-to-end single-command comparison of four `Q2_0` encoders on **non-
   - `PR #33935`: `84cbfa45232627dab846824db773d50e92e7da25`
   - `@saim-x / #34834` (`fix/q2-0-signed-4level`): `b6a1e05bd35c96cf5c5f3f984d417dea0a1f18ed`
   - `ours` (12-seed `amax` signed-`d` ALS): `patches/llama_cpp_q2_0_signed_als.patch` applied to `e5a20b0c`
-- **Evaluator:** Unmodified stock `master` `llama-perplexity` on `wikitext-2-raw-v1/wiki.test.raw` (`Full PPL` over all `570` chunks; `KLD` vs Stock BF16 over `48` chunks / `24,576` tokens), running on NVIDIA L4 (`sm_89`).
+- **Evaluator & Exact Commands:** Unmodified stock `master` (`e5a20b0c`) `llama-perplexity` on raw `Salesforce/wikitext` `wikitext-2-raw-v1` `test` split (no chat-template wrapping, default tokenizer BOS/EOS), running on NVIDIA L4 (`sm_89`):
+  - Full PPL (`570` chunks): `llama-perplexity -m <out.gguf> -f data/wikitext2_test.raw -c 512 -ngl 99`
+  - KLD vs Stock BF16 (`48` chunks / `24,576` tokens): `llama-perplexity -m <out.gguf> -f data/wikitext2_test.raw -c 512 --chunks 48 -ngl 99 --kl-divergence --kl-divergence-base stock_wt2.logits` (same `-c 512 --chunks 48 --save-all-logits` on Stock BF16).
 
 #### 1. `wikitext-2-raw` PPL, KLD & Quantization Time (Single-Command `llama-quantize`)
 
@@ -52,8 +54,8 @@ Verified that signed FP16 `d` (`d < 0` on ~50.8% of blocks) passes all CUDA and 
 - **Unmodified Stock Binary Real-Silicon Check (Dell G15 RTX 4060 Laptop `8,188 MiB`, Linux, stock `llama.cpp b13559` + Ollama):**
   - Loads and runs `16K q8_0` at **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`, `-ub 64`)** and **`94.1 tok/s` (`tg128`) / `1,120 tok/s` (`pp512`)** in performance profile, confirming 100% binary compatibility with existing inference kernels.
 
-#### Summary for Maintainers
-1. Both **`PR #33935`** and **`@saim-x / #34834`** deliver a massive, real-world quality jump on `Gemma-4-26B-A4B` `ne[0]=704` (`-38%` Mean KLD, `+10.5 pp` Top-1, `-26–28%` PPL) with minimal quantization overhead (`+52–99 s` vs `master`) and `85/85` `CUDA0` + `CPU` backend test passes.
-2. **`PR #33935`** was fastest (`563 s`) and scored slightly better on KLD/PPL with `imatrix`, while **`@saim-x / #34834`** stays within ~1 SE, adds `q2_0` degenerate-imatrix testing, and preserves the exact ternary-QAT fast path + non-imatrix PTQ improvement. Either (or combining `#33935`'s `imatrix` path with `#34834`'s ternary-QAT guard) cleanly resolves real-world `ne[0]=704` MoE quantization without needing heavier 12-seed ALS.
+#### Summary for Maintainers (Single-Model Observation on `Gemma-4-26B-A4B`)
+1. On this `Gemma-4-26B-A4B` `ne[0]=704` workload, both **`PR #33935`** and **`@saim-x / #34834`** deliver large gains over `master` (`-37.6–38.2%` Mean KLD, `+10.5 pp` Top-1, `-25.8–28.4%` PPL) with minimal quantization overhead (`+52–99 s` vs `master`) and `85/85` `CUDA0` + `CPU` backend test passes.
+2. Under identical conditions here, **`PR #33935`** achieved the best Mean KLD (`1.1386`), Full PPL (`1,312.96`), Top-1 (`50.52%`), and fastest quant time (`563 s`), while **`@saim-x / #34834`** stayed within ~1 SE (`1.1490`), adds `q2_0` degenerate-imatrix testing, and preserves the exact ternary-QAT fast path + non-imatrix PTQ improvement. Our 12-seed `amax` ALS achieved the lowest `P99 KLD` (`5.1731`) but was substantially slower (`927 s`) with no Mean KLD / PPL improvement. *(This is a single-model comparison and does not claim universal optimality across other architectures.)*
 
 Full reproduction scripts and raw logs: `KURENAI-beat/gemma4-8gb-zbr` (`results/wave1_validation_summary.md`, `results/q2_0_4way_wt2_runs.tsv`, `results/cuda_q2_0_backend_tests.txt`).
