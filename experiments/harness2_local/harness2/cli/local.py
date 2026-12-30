@@ -280,6 +280,44 @@ def cmd_run(args: argparse.Namespace) -> int:
     return int(total_failed > 0)
 
 
+def cmd_bench_8gb(args: argparse.Namespace) -> int:
+    from ..local.bench_8gb import run_mbpp_8gb_experiment
+
+    conditions = [c.strip() for c in str(args.conditions).split(",") if c.strip()]
+    report = run_mbpp_8gb_experiment(
+        output_dir=args.output,
+        stage=args.stage,
+        train_n=args.train_n,
+        dev_n=args.dev_n,
+        test_n=args.test_n,
+        unlock_final_test=bool(args.unlock_final_test),
+        seed=args.seed,
+        conditions=conditions,
+        max_turns=args.max_turns,
+        executor_url=args.executor_url,
+        executor_model=_env_or(args.executor_model, "HARNESS2_LOCAL_EXECUTOR_MODEL", "local"),
+        editor_url=args.editor_url,
+        editor_model=args.editor_model,
+        llama_server_bin=args.llama_server_bin,
+        executor_gguf=args.executor_gguf,
+        swap_editor_gguf=args.swap_editor_gguf,
+        port=args.port,
+        ctx_size=args.ctx_size,
+        kv_type=args.kv_type,
+        ubatch=args.ubatch,
+        disable_thinking_executor=True,
+        disable_thinking_editor=not bool(args.enable_editor_thinking),
+        frozen_harness_override=args.frozen_harness,
+    )
+    print(
+        f"harness2-local bench-8gb ({report['stage']}): "
+        f"peak_gpu={report['overall_peak_gpu_vram_mib']} MiB, "
+        f"swaps={report['server_swaps']}. "
+        f"Report: {Path(args.output) / 'bench_8gb_report.md'}"
+    )
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="harness2-local",
@@ -328,6 +366,42 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_run.add_argument("--skip-check", action="store_true")
     p_run.set_defaults(func=cmd_run)
+
+    p_b8 = sub.add_parser(
+        "bench-8gb",
+        help="Run leak-proof official MBPP 10+40 pilot (or locked 100 final) on a single 8GB GPU.",
+    )
+    p_b8.add_argument("--stage", choices=("pilot_10_40", "final_100"), default="pilot_10_40")
+    p_b8.add_argument("--train-n", type=int, default=10)
+    p_b8.add_argument("--dev-n", type=int, default=40)
+    p_b8.add_argument("--test-n", type=int, default=100)
+    p_b8.add_argument(
+        "--unlock-final-test",
+        action="store_true",
+        help="Explicitly unlock official MBPP test split (task_id 11..510) for frozen final_100 run.",
+    )
+    p_b8.add_argument(
+        "--conditions",
+        default="base,simple_retry,harness2_frozen,harness2_full",
+        help="Comma-separated conditions to evaluate on unseen split.",
+    )
+    p_b8.add_argument("--seed", type=int, default=42)
+    p_b8.add_argument("--max-turns", type=int, default=8)
+    p_b8.add_argument("--output", type=Path, default=Path("runs/mbpp_8gb_pilot"))
+    p_b8.add_argument("--executor-url", default=None)
+    p_b8.add_argument("--executor-model", default=None)
+    p_b8.add_argument("--editor-url", default=None)
+    p_b8.add_argument("--editor-model", default=None)
+    p_b8.add_argument("--llama-server-bin", type=Path, default=None)
+    p_b8.add_argument("--executor-gguf", type=Path, default=None)
+    p_b8.add_argument("--swap-editor-gguf", type=Path, default=None)
+    p_b8.add_argument("--port", type=int, default=8080)
+    p_b8.add_argument("--ctx-size", type=int, default=16384)
+    p_b8.add_argument("--kv-type", default="q8_0")
+    p_b8.add_argument("--ubatch", type=int, default=64)
+    p_b8.add_argument("--frozen-harness", type=Path, default=None)
+    p_b8.add_argument("--enable-editor-thinking", action="store_true")
+    p_b8.set_defaults(func=cmd_bench_8gb)
 
     args = parser.parse_args(argv)
     if getattr(args, "k", 1) < 1:
