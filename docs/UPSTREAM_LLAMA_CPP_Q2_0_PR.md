@@ -67,6 +67,12 @@ Measured end-to-end with `refit_gguf_scales.py` Pass 0 (identical signed-`d` 4-l
 | **`Gemma-4-26B-A4B`** (`6.6797 GiB` Legacy v1) | L4 (`sm_89`) / RTX 4060 | Holdout PPL / Median KLD / `<\|tool_call>` / Decode | — | **`PPL 16.5029 ± 0.75377`** / **`0.3430`** / **`8/8`** / **`113.59 tok/s`** L4 (`104.2 tok/s` RTX 4060) | Native CUDA `Q2_0` kernels, zero padding |
 | **`Gemma-4-26B-A4B`** (`6.4435 GiB` **`ThinkA-6600M`**, `results/gcp_26b_think_sweep_summary.json`) | L4 (`sm_89`) | KLD (`med`/`mean`) / VRAM `16K q8_0` / `<\|tool_call>` / Think ON | — | **`0.1264` / `0.5092`** / **`7,716 MiB` PASS** / **`8/8`** / **`10/10 & 6/6`** (`100.69 tok/s`) | Protecting `attn_*`=`Q4_K` & shared `ffn_*`=`IQ4_NL` + Signed-`Q2_0` ALS |
 
+### Upstream `llama.cpp` Test Suite Verification (`533fce6`, Apple Silicon CPU)
+
+- `git apply --check -p1` & `git apply -p1` on `ggml-org/llama.cpp` `533fce6`: **clean** (`ggml/src/ggml-quants.c`, `108 insertions(+), 24 deletions(-)`).
+- `./build/bin/test-quantize-fns` (including `Testing q2_0`): **PASSED (exit `0`)**.
+- `./build/bin/test-backend-ops test -b CPU -o MUL_MAT -p "type_a=q2_0"`: **`85/85 tests passed` | `Backend CPU: OK` | `2/2 backends passed` | `OK`**.
+
 ## How to Reproduce
 
 ```bash
@@ -83,5 +89,5 @@ cc -O3 -std=c11 -Wall -Wextra -Werror patches/test_q2_0_signed_als.c -lm -o /tmp
 ## Checklist Before Submitting Live PR
 
 - [x] Populate end-to-end `llama-perplexity --kl-divergence` delta on a real `Gemma-4-26B-A4B` or `E2B` checkpoint (`results/e2b_gate_report.md` / `results/colab_26b_moe.json` / `results/colab_26b_moe_refit_summary.json`).
-- [ ] Run upstream `test-quantize-fns` and `test-backend-ops` on target llama.cpp checkout after applying the patch.
+- [x] Run upstream `test-quantize-fns` and `test-backend-ops` on target llama.cpp checkout (`533fce6`) after applying the patch (`test-quantize-fns` exit `0` incl. `q2_0`; `test-backend-ops -b CPU -o MUL_MAT -p "type_a=q2_0"` **`85/85 tests passed`**, `Backend CPU: OK`).
 - [ ] Link Issue `#34834` in the GitHub PR body (`Fixes #34834` or `Addresses #34834`).

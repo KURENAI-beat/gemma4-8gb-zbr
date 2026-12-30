@@ -28,7 +28,7 @@ An end-to-end, mathematically audited pipeline for building **8GB-VRAM resident*
   - **Fast Non-Thinking Instant mode:** pass `--reasoning-budget 0` (`llama-server`), run **`/set nothink`** (Ollama interactive), or pass **`"think": false`** (Ollama `/api/chat` / `/api/generate`).
 - **Planned Wave 1 Hugging Face Repositories (separate repos + 1 HF Collection):**
   - `kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF` (staging ready: 5-quant ladder `Q3_K_M`..`Q8_0`)
-  - `kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (staging ready: **`ThinkA-6600M-Q2_0`**, `8GB-ZBR-Q2_0`, `8GB-Strict-Q2_0`, `Q3_K_M`, `Q4_K_M`; `Q6_K`/`Q8_0` uploaded after flipping public)
+  - `kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (staging ready: **`ThinkA-6600M-Q2_0`**, `8GB-Strict-Q2_0`, `Q3_K_M`, `Q4_K_M`; `Q6_K`/`Q8_0` uploaded after flipping public; superseded legacy v1 `8GB-ZBR-Q2_0` excluded from public repo)
 
 ---
 

@@ -56,13 +56,14 @@ All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_
 
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| **`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,628,800 B`) | **8GB VRAM (`16K q8_0` `7,716 MiB` PASS!)** | **NEW Flagship Hero (`SHA256=90b9fb84...`):** `attn_*=Q4_K`, shared `ffn_*=IQ4_NL`, `ffn_down_exps=Q2_0` ALS (`-74.96%` MSE). **`100.69 tok/s`**, **`8/8` tool-call**, **`10/10` Direct**, **`0%` Refusal**, **`mean_kld=0.5092`**, **`Thinking ON 10/10 & 6/6`!** |
-| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | `6.6797 GiB` (`7,172,225,088 B`) | 8GB VRAM (Ollama `8K` / `ctx 4096`) or 10–12GB VRAM | Legacy v1 build (`113.59 tok/s` L4 / `104.2 tok/s` RTX 4060, `8/8` tool-call, `mean_kld=0.9494`; superseded by `ThinkA-6600M-Q2_0`) |
-| `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | **`6.1718 GiB`** (`6,626,955,968 B`) | **8GB Laptop VRAM (`16K q8_0` chat/RP only)** | Ultra-compact sub-variant (`7,468 MiB` L4, `125.2 tok/s`, Direct `9/10`, Refusal `0%`; **trades off `<\|tool_call>` `1/8` and `think` `0/10`**) |
+| **`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,628,800 B`) | **8GB VRAM (`16K q8_0` `7,716 MiB` PASS!)** | **Flagship 8GB Hero (`SHA256=90b9fb84...`):** `attn_*=Q4_K`, shared `ffn_*=IQ4_NL`, `ffn_down_exps=Q2_0` ALS (`-74.96%` MSE). **`100.69 tok/s`**, **`8/8` tool-call**, **`10/10` Direct**, **`0%` Refusal**, **`mean_kld=0.5092`**, **`Thinking ON 10/10 & 6/6`!** |
+| `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | **`6.1718 GiB`** (`6,626,955,968 B`) | **8GB Laptop VRAM (`16K q8_0` chat/RP only)** | Optional ultra-compact sub-variant (`7,468 MiB` L4, `125.2 tok/s`, Direct `9/10`, Refusal `0%`; **trades off `<\|tool_call>` `1/8` and `think` `0/10`**) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | **`12.3742 GiB`** (`13,286,748,096 B`) | **16GB VRAM** (RTX 4060 Ti 16GB / Mac 16GB) | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | **`15.6425 GiB`** (`16,796,030,400 B`) | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; balanced high-precision companion (`10/10 & 6/6` even at `temp=0.1`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` *(pending public-repo upload)* | **24GB VRAM** (RTX 3090 / 4090) | High-precision desktop GPU build (deferred past HF free private storage cap) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q8_0.gguf` | `~26.8 GiB` *(pending public-repo upload)* | **32GB+ VRAM / Mac 36GB+ Unified** | Near-lossless 8-bit reference build (deferred past HF free private storage cap) |
+
+> *Note: Superseded Legacy v1 (`8GB-ZBR-Q2_0.gguf`, `6.6797 GiB`) is intentionally excluded from the public HF repository to prevent accidental downloads; its ablation numbers remain in the benchmark table below.*
 
 ---
 
@@ -98,7 +99,7 @@ with open(p, 'rb') as f:
             h = hashlib.sha256(v.encode('utf-8')).hexdigest()
             print('SHA-256:', h, '| MATCH:', h == 'ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4')
             break
-" Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf
+" Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf
 ```
 
 ---
@@ -129,9 +130,9 @@ with open(p, 'rb') as f:
 
 > *(Reference: `Q4_K_M` `15.64 GiB` from identical Stage 1 scored `10/10` closure & `6/6` numeric in both `strict_1024` and `rec_2048` — proving Stage 1 has zero Thinking Tax on `26B-A4B`. Legacy v1 RTX 4060 Laptop checks: `104.2 tok/s` `q4_0` `ub64`, `ctx 4096 q4_0`, Ollama `num_ctx 8192` `6,854 MiB`.)*
 
-> **RTX 4060 Laptop Finding (`results/rtx4060_silicon.json`):** Default `llama.cpp` `-ub 512` allocates ~533 MiB compute buffer and triggers CUDA OOM immediately on physical 8GB GPUs (`554 MiB` OS display baseline). Always pass **`-ub 64`** (and consider **`-ub 32`** + asymmetric KV `-ctk q8_0 -ctv q4_0` for extra headroom). For `6.68 GiB` on desktop Linux, use `ctx 4096 q4_0` or Ollama (`num_ctx 8192`, `peak=6,854 MiB`); for `16K q8_0` desktop residency, use `6.17 GiB` (`8GB-Strict-Q2_0`) or our **`Gemma-4-12B-QAT` (`6.47 GiB`, `16K q8_0` `7,712 MiB`, `8/8` tool-call)**.
+> **RTX 4060 Laptop Finding (`results/rtx4060_silicon.json`):** Default `llama.cpp` `-ub 512` allocates ~533 MiB compute buffer and triggers CUDA OOM immediately on physical 8GB GPUs (`554 MiB` OS display baseline). Always pass **`-ub 64`** (and consider **`-ub 32`** + asymmetric KV `-ctk q8_0 -ctv q4_0` for extra headroom). Our new flagship **`ThinkA-6600M-Q2_0` (`6.4435 GiB`)** is **`31 MiB` smaller** than real-silicon-verified `12B-QAT` (`6.4745 GiB`, RTX 4060 `16K q8_0 = 7,712 MiB`) and peaks **`84 MiB` lower** on headless L4 (`7,716 MiB` vs `7,800 MiB`), making it the primary 8GB resident flagship. *(Legacy v1 `6.68 GiB` RTX 4060 desktop baseline: `ctx 4096 q4_0` / Ollama `num_ctx 8192`, `6,854 MiB`.)*
 >
-> **Harness² Local 2-Condition Ablation (`results/harness2_local_26b_ablation.md`):** Tested `self_26b` (`26B -> 26B`) vs `distilled_12b_to_26b` (`26B -> 12B-QAT`) on 5 coding/math/JSON tasks over `llama-server` (`L4`, `-ngl 99`, `ctx=8192 q8_0`, `serial_queue=True`). Adding **`--reasoning-budget 0` + `--disable-thinking`** eliminated 21/21 Editor 1,024-token truncations, lifted **`Base Pass` from `0–1/5` to `3/5 (60.0%)`** (`arith_704` & `ledger_reconcile` PASS!), cut `self_26b` wall time from `919.9s -> 293.7s` (`3.1×`), sustained **`68.3%–81.8%` Executor KV-cache hits**, and triggered real auto-generated skills (`sum_skill`, `dedup_and_count`, `calculate_math`). Harness² `Final Pass` was `2/4` (`Δ -1` due to `python_dedup` regression and `context/harness/` prefix skips in `12B` proposals).
+> **Harness² Local 2-Condition Ablation (`results/harness2_local_26b_ablation.md`):** Tested `self_26b` (`26B -> 26B`) vs `distilled_12b_to_26b` (`26B -> 12B-QAT`) on 5 coding/math/JSON tasks over `llama-server` (`L4`, `-ngl 99`, `ctx=8192 q8_0`, `serial_queue=True`, `max_turns=8`, `--reasoning-budget 0`, `--disable-thinking`). After adding workspace deliverable tracking, Editor path-prefix normalization, and `k=1` base fallback, `self_26b` completed **`done=5/5`** (`base 3/5 [60.0%] -> final 3/5 [60.0%]`, `Δ 0`, `exec_cache_hit=73.5%`, `389.0s`), and `distilled_12b_to_26b` reached **`base 3/5 [60.0%] -> final 3/4 [75.0%]`** (`Δ 0`, `+15pp` final pass rate, `0` regressions, `374.2s`, auto-generating `calculate_quotient` & `dedup_and_count`).
 
 ---
 
@@ -191,11 +192,12 @@ ollama run gemma4-26b-8gb-zbr
 
 ### LM Studio
 
-Load `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` with:
+Load `Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf` with:
 - GPU Offload: **Max / All layers** (`-ngl 99`)
 - Flash Attention: **ON**
-- KV Cache Quantization (`K` / `V`): **`Q4_0`**
-- Context Length: **`4096`** (up to **`8192`** on headless/low-OS-VRAM systems; use `6.17 GiB Strict` for `16384` chat/RP without tool calls)
+- KV Cache Quantization (`K` / `V`): **`Q8_0`** (or **`Q4_0`** for extra desktop OS display headroom)
+- Context Length: **`8192–16384`**
+- Sampling (Thinking ON recommended): **Temperature `0.6`**, **Top-P `0.95`**, **Min-P `0.01`**, **Repeat Penalty `1.05`** (use `Max Tokens >= 2048` for Thinking ON, or disable thinking for instant replies)
 
 ---
 
