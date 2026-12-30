@@ -110,7 +110,31 @@ def _export_harness_bundle(
     (export_dir / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
 
 
-def _score_before_after(adapter: LocalTaskAdapter, runs_root: Path) -> dict[str, dict]:
+def _score_before_after(
+    adapter: LocalTaskAdapter,
+    runs_root: Path,
+    domain_results: list[dict] | None = None,
+) -> dict[str, dict]:
+    selected_run_dirs: dict[str, Path] = {}
+    for dom_res in domain_results or []:
+        for row in dom_res.get("tasks") or []:
+            if not isinstance(row, dict):
+                continue
+            tid = str(row.get("task") or "")
+            sels = row.get("selections") or {}
+            if not tid or not isinstance(sels, dict):
+                continue
+            for sel in sels.values():
+                if not isinstance(sel, dict) or not sel.get("ok"):
+                    continue
+                rd_str = sel.get("chosen_run_dir")
+                if not rd_str:
+                    continue
+                rd = Path(str(rd_str))
+                if rd.is_dir():
+                    selected_run_dirs[tid] = rd
+                    break
+
     out: dict[str, dict] = {}
     for tid in adapter.tasks():
         task = adapter.get_task(tid)
@@ -118,16 +142,19 @@ def _score_before_after(adapter: LocalTaskAdapter, runs_root: Path) -> dict[str,
             continue
         exec_dir = adapter.root / "executions"
         base_dirs = sorted(exec_dir.glob(f"*{tid}*base*"))
-        final_dirs = (
-            sorted(exec_dir.glob(f"*{tid}*c1*"))
-            or sorted(exec_dir.glob(f"*{tid}*final*"))
-            or sorted(exec_dir.glob(f"*{tid}*inv1*"))
-        )
+        final_dir = selected_run_dirs.get(tid)
+        if final_dir is None:
+            final_dirs = (
+                sorted(exec_dir.glob(f"*{tid}*c1*"))
+                or sorted(exec_dir.glob(f"*{tid}*final*"))
+                or sorted(exec_dir.glob(f"*{tid}*inv1*"))
+            )
+            final_dir = final_dirs[-1] if final_dirs else None
         rec: dict = {}
         if base_dirs:
             rec["base"] = evaluate_with_local_verifier(task, base_dirs[0])
-        if final_dirs:
-            rec["final"] = evaluate_with_local_verifier(task, final_dirs[-1])
+        if final_dir is not None:
+            rec["final"] = evaluate_with_local_verifier(task, final_dir)
         if rec:
             out[tid] = rec
     return out
@@ -219,7 +246,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         total_done += int(res.get("done") or 0)
         total_failed += int(res.get("failed") or 0)
 
-    verifier_scores = _score_before_after(adapter, adapter.spec.runs_root)
+    verifier_scores = _score_before_after(adapter, adapter.spec.runs_root, domain_results)
     summary = {
         "executor_model": exec_model,
         "editor_model": ed_model,

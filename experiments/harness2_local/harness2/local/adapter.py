@@ -373,6 +373,8 @@ def evaluate_with_local_verifier(task: LocalTask, run_dir: Path) -> dict[str, An
 class LocalTaskAdapter:
     """BenchmarkAdapter running arbitrary local tasks on any OpenAI-compatible server."""
 
+    allow_base_fallback: bool = True
+
     def __init__(
         self,
         root: Path,
@@ -499,7 +501,12 @@ class LocalTaskAdapter:
                     out += f"stderr:\n{proc.stderr.strip()[:3000]}\n"
                 return out.strip(), None
             if name == "finish":
-                return "FINISHED", str(args.get("answer") or "").strip()
+                raw_ans = args.get("answer")
+                if isinstance(raw_ans, (dict, list)):
+                    ans_str = json.dumps(raw_ans, ensure_ascii=False)
+                else:
+                    ans_str = str(raw_ans or "").strip()
+                return "FINISHED", ans_str
             return f"ERROR: unknown tool {name!r}", None
         except Exception as exc:
             return f"ERROR: {type(exc).__name__}: {exc}", None
@@ -534,6 +541,12 @@ class LocalTaskAdapter:
                 dst = ws / "scripts" / sp.name
                 dst.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(sp, dst)
+
+        initial_files: dict[str, bytes] = {
+            p.relative_to(ws).as_posix(): p.read_bytes()
+            for p in ws.rglob("*")
+            if p.is_file() and "__pycache__" not in p.parts
+        }
 
         system_prefix = compose_fixed_prefix_system_prompt(hdir)
         messages: list[dict[str, Any]] = [
@@ -599,6 +612,20 @@ class LocalTaskAdapter:
                 break
 
         wall_s = round(time.monotonic() - t_start, 3)
+        created_or_modified = sorted(
+            p.relative_to(ws).as_posix()
+            for p in ws.rglob("*")
+            if p.is_file()
+            and "__pycache__" not in p.parts
+            and p.stat().st_size > 0
+            and (
+                p.relative_to(ws).as_posix() not in initial_files
+                or p.read_bytes() != initial_files[p.relative_to(ws).as_posix()]
+            )
+        )
+        (run_dir / "workspace_outputs.json").write_text(
+            json.dumps(created_or_modified, indent=2) + "\n", encoding="utf-8"
+        )
         (run_dir / "answer.txt").write_text(final_answer, encoding="utf-8")
         (run_dir / "trajectory.md").write_text("\n\n".join(traj_lines) + "\n", encoding="utf-8")
         (run_dir / "metrics.json").write_text(
@@ -612,7 +639,8 @@ class LocalTaskAdapter:
                     "completion_tokens": comp_tok,
                     "recovered_tool_calls": recovered_tc,
                     "wall_s": wall_s,
-                    "delivered": bool(final_answer),
+                    "delivered": self.delivered(run_dir),
+                    "workspace_outputs": created_or_modified,
                 },
                 indent=2,
             )
@@ -621,9 +649,34 @@ class LocalTaskAdapter:
         )
         return run_dir
 
+    def _workspace_output_paths(self, run_dir: Path) -> list[str]:
+        manifest = run_dir / "workspace_outputs.json"
+        if not manifest.is_file():
+            return []
+        try:
+            raw = json.loads(manifest.read_text(encoding="utf-8", errors="replace"))
+        except Exception:
+            return []
+        if not isinstance(raw, list):
+            return []
+        ws = (run_dir / "workspace").resolve()
+        out: list[str] = []
+        for item in raw:
+            if not isinstance(item, str) or not item.strip():
+                continue
+            try:
+                target = _safe_join(ws, item)
+            except Exception:
+                continue
+            if target.is_file() and target.stat().st_size > 0:
+                out.append(target.relative_to(ws).as_posix())
+        return out
+
     def delivered(self, run_dir: Path) -> bool:
         ans = run_dir / "answer.txt"
-        return ans.is_file() and bool(ans.read_text(encoding="utf-8", errors="replace").strip())
+        if ans.is_file() and bool(ans.read_text(encoding="utf-8", errors="replace").strip()):
+            return True
+        return bool(self._workspace_output_paths(run_dir))
 
     def trajectory(self, run_dir: Path, *, obs_trunc: int) -> str:
         tpath = run_dir / "trajectory.md"
@@ -632,8 +685,28 @@ class LocalTaskAdapter:
         return tpath.read_text(encoding="utf-8", errors="replace")[:obs_trunc]
 
     def deliverable_text(self, run_dir: Path) -> str:
-        ans = run_dir / "answer.txt"
-        return ans.read_text(encoding="utf-8", errors="replace") if ans.is_file() else ""
+        ans_path = run_dir / "answer.txt"
+        ans = ans_path.read_text(encoding="utf-8", errors="replace") if ans_path.is_file() else ""
+        if ans.strip():
+            return ans
+        ws_paths = self._workspace_output_paths(run_dir)
+        if not ws_paths:
+            return ans
+        sections: list[str] = []
+        ws = run_dir / "workspace"
+        for rel in ws_paths:
+            content = (ws / rel).read_text(encoding="utf-8", errors="replace")[:12000]
+            sections.append(f"=== workspace/{rel} ===\n{content}")
+        return "\n\n".join(sections)
 
     def deliverable_files(self, run_dir: Path) -> dict[str, str]:
-        return {"answer.txt": self.deliverable_text(run_dir)}
+        ans_path = run_dir / "answer.txt"
+        ans = ans_path.read_text(encoding="utf-8", errors="replace") if ans_path.is_file() else ""
+        ws_paths = self._workspace_output_paths(run_dir)
+        files: dict[str, str] = {}
+        if ans.strip() or not ws_paths:
+            files["answer.txt"] = ans
+        ws = run_dir / "workspace"
+        for rel in ws_paths:
+            files[f"workspace/{rel}"] = (ws / rel).read_text(encoding="utf-8", errors="replace")[:12000]
+        return files

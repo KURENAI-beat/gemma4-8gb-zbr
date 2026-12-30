@@ -38,7 +38,7 @@ Existing 2-bit K/IQ GGUFs of `Gemma-4-26B-A4B` stayed stuck at `>= 7.72–9.24 G
 This release uses three audited, stock-compatible fixes:
 
 1. **Standard `GGML_TYPE_Q2_0` (`64`-element block) + Signed-`d` `imatrix` ALS (building on prior work by Myric):**
-   `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels (both source-verified for signed FP16 `d`). Upstream `quantize_row_q2_0_ref` uses `d = amax` (designed for ternary QAT models) and ignores `imatrix`; our Pass 0 re-encodes `Q2_0` blocks in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS (on iid Gaussian synthetic weights, cutting unweighted NMSE by `-76.01%` and `imatrix`-weighted NMSE by `-79.91%`; real-model holdout KLD is reported in the table below once measured).
+   `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels (both source-verified for signed FP16 `d`). Upstream `quantize_row_q2_0_ref` uses `d = amax` (designed for ternary QAT models) and ignores `imatrix`; our Pass 0 re-encodes `Q2_0` blocks in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS (on iid Gaussian synthetic weights, cutting unweighted NMSE by `-76.01%` and `imatrix`-weighted NMSE by `-79.91%`; real-model holdout KLD/PPL is reported in the table below).
 2. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
    Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Our oblique similarity projection reduces post-RMSNorm orthogonal `S_prot` crosstalk compared to symmetric gain projection (roughly ~5× lower post-RMSNorm in synthetic tests, with a ~2.8× weight-norm trade-off on small-`|g|` rows) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
 3. **4-Pillar `imatrix` Sensitivity Allocation (`--target-scoring estimated` + Explicit Tensor Pins, `STAGE4_MODE=q2_0_only`, No Post-ALS Scale Refit):**
@@ -118,7 +118,7 @@ with open(p, 'rb') as f:
 | `chat_template` SHA-256 Match | Exact (`ae53464b...`) | Same | Exact (`ae53464b...`) |
 | Legacy Tag Contamination | `0.0` | `0.0` | `0.0` |
 | Compliance Refusal Rate (20p) | **`0.0` (`0/20`)** | — | **`0.0` (`0/20`)** |
-| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | OOM @ >=8K (`ub64`) | `0.125` (`1/8`) |
+| Gemma 4 `<\|tool_call>` Syntax (8p) | **`1.0` (`8/8`)** | Verified `8/8` on L4 (`sm_89`) | `0.125` (`1/8`) |
 | Decode / Prefill (`tg128` / `pp512`) | **`113.59`** / **`2,939.02 tok/s`** | **`104.2`** / **`1,027.5`** (`q4_0`, `ub64`) | **`125.2`** / **`2,834.5 tok/s`** |
 | Peak VRAM (`16k q8_0` KV) | `7,990.0 MiB` *(+190 MiB vs 7,800)* | OOM @ `>=8K` (`554 MiB` OS base) | **`7,468.0 MiB`** (**PASS `<= 7,800`**) |
 | Holdout KLD (`median` / `mean` / `p99`) | **`0.3430` / `0.9494` / `6.4555`** | — | `0.8019` / `1.4411` / `7.3740` |
@@ -162,6 +162,11 @@ EOF
 ollama create gemma4-26b-8gb-zbr -f Modelfile
 ollama run gemma4-26b-8gb-zbr
 ```
+
+> **Disable Thinking in Ollama (Recommended for `2.27 bpw` `26B-A4B`):**
+> Non-Thinking Instant mode is the recommended default (`104–113 tok/s`, `8/8` `<|tool_call>`, `9/10` direct closure). In Ollama:
+> - **Interactive CLI (`ollama run`):** run **`/set nothink`** at the start of the session.
+> - **API (`/api/chat` / `/api/generate`):** pass **`"think": false`** in the JSON request body.
 
 ### LM Studio
 

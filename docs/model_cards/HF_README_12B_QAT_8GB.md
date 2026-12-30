@@ -55,7 +55,7 @@ Separate `26B-A4B` MoE weights are published in their own dedicated repository s
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf` | **`5.6691 GiB`** (`6,087,101,440 B`) | **6GB–8GB VRAM** (RTX 3060 Laptop 6GB / multi-app 8GB) | Compact `imatrix` build (`token_embd.weight` in `Q6_K`) |
-| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | **`6.4745 GiB`** (`6,951,992,320 B`) | **8GB VRAM** (RTX 4060 Laptop / Desktop, verify ctx/KV on Bazzite) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured `--dkl-probe` sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, `STAGE4_MODE=none` |
+| `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | **`6.4745 GiB`** (`6,951,992,320 B`) | **8GB VRAM** (RTX 4060 Laptop 8GB — Verified `16K q8_0` = `7,712 MiB` with `-ub 64`) | **8GB Precision Hero & default Ollama tag (`Q4_K_M`):** Measured `--dkl-probe` sensitivity allocation (`--target-size 6630M`), `token_embd.weight` in `Q6_K`, `STAGE4_MODE=none` |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q5_K_M.gguf` | **`7.9603 GiB`** (`8,547,281,920 B`) | **10GB–12GB VRAM** (RTX 3080 10GB / 3060 12GB / 4070 12GB) | Mid-range desktop GPU tier |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q6_K.gguf` | **`9.1140 GiB`** (`9,786,035,200 B`) | **12GB–16GB VRAM** | High-precision 6-bit build |
 | `Gemma-4-12B-QAT-Uncensored-ZBR-Q8_0.gguf` | **`11.5725 GiB`** (`12,425,866,240 B`) | **16GB+ VRAM / Mac 16GB–24GB Unified** | Near-lossless 8-bit QAT reference build |

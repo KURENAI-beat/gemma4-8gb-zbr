@@ -103,6 +103,7 @@ def prepare_harness2_repo(harness_dir: Path, overlay_dir: Path = OVERLAY_DIR) ->
 
     dst_local = harness_dir / "harness2" / "local"
     dst_cli = harness_dir / "harness2" / "cli" / "local.py"
+    dst_core = harness_dir / "harness2" / "core"
     dst_tasks = harness_dir / "examples" / "local_tasks"
 
     if dst_local.exists():
@@ -110,6 +111,11 @@ def prepare_harness2_repo(harness_dir: Path, overlay_dir: Path = OVERLAY_DIR) ->
     shutil.copytree(overlay_dir / "harness2" / "local", dst_local)
     dst_cli.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(overlay_dir / "harness2" / "cli" / "local.py", dst_cli)
+    for core_name in ("selection.py", "schedule.py"):
+        core_src = overlay_dir / "harness2" / "core" / core_name
+        if core_src.is_file():
+            dst_core.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(core_src, dst_core / core_name)
     if dst_tasks.exists():
         shutil.rmtree(dst_tasks)
     shutil.copytree(overlay_dir / "examples" / "local_tasks", dst_tasks)
@@ -595,7 +601,7 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="Leave thinking enabled (default OFF via --disable-thinking so Editors do not truncate at max_tokens).",
     )
-    p.add_argument("--max-turns", type=int, default=5)
+    p.add_argument("--max-turns", type=int, default=8)
     p.add_argument("--max-tokens", type=int, default=1024)
     p.add_argument("--max-context-chars", type=int, default=14000)
     p.add_argument("--server-timeout", type=int, default=180)

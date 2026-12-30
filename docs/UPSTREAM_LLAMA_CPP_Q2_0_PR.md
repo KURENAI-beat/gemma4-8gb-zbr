@@ -41,7 +41,7 @@ This patch adds a minimal, self-contained helper `quantize_block_q2_0_signed_als
 - **On-disk GGUF format:** unchanged (`block_q2_0`, 18 bytes / 64 weights, signed FP16 `d` + 2-bit packed `qs`).
 - **Dequantization (`dequantize_row_q2_0`):** unchanged.
 - **CPU / CUDA / Metal / Vulkan inference kernels (`vec_dot_q2_0_q8_1`, `ggml_cuda_mmq_load_tiles_q2_0`, `dequantize_q2_0`, `ggml_vec_dot_q2_0_q8_0_generic`):** unchanged (all verified in upstream source to load `block_q2_0.d` as signed FP16 -> float without sign assumptions).
-- **Synthetic benchmark note:** On iid Gaussian synthetic weights below, ~67 percentage points of the `-76.01%` NMSE drop come from moving off `d = amax` (e.g. `d = amax/2`), while Signed-`d` ALS adds `-18–33%` over `d = amax/2` (and heavy-tailed real weights show smaller relative drops than iid Gaussian). Real-model KLD/PPL measurements will be attached before submitting live PR.
+- **Synthetic benchmark note:** On iid Gaussian synthetic weights below, ~67 percentage points of the `-76.01%` NMSE drop come from moving off `d = amax` (e.g. `d = amax/2`), while Signed-`d` ALS adds `-18–33%` over `d = amax/2` (and heavy-tailed real weights show smaller relative drops than iid Gaussian). Real-model CUDA `E2B` and `26B-A4B` measurements are reported in **Real-Model Verification** below.
 - Uses existing `FLT_MAX`, `fabsf`, `roundf`, `memset`, `memcpy` conventions in `ggml-quants.c`.
 
 ## Verification & Benchmark (`results/llama_cpp_q2_0_c_patch_bench.json`)
@@ -55,6 +55,16 @@ Measured with `patches/test_q2_0_signed_als.c` compiled with `cc -O3 -std=c11 -W
 | **Patched Signed-`d` ALS (`imatrix`-weighted)** | `0.137104` | `8.6295` | **`0.103160`** (`-79.91%` vs upstream, `-16.31%` vs unweighted) | `0.5058` | `0.3718` | `[0.3028, 0.3718, 0.2354, 0.0899]` | `118.746` | `63.69` |
 
 Zero-block unit test: `PASSED`.
+
+### Real-Model Verification (Live CUDA `sm_75` & `sm_89`)
+
+Measured end-to-end with `refit_gguf_scales.py` Pass 0 (identical signed-`d` 4-level `imatrix` ALS algorithm, `+0 B` delta):
+
+| Checkpoint | GPU | Metric | Upstream `Q2_0` (`d = amax`) | Patched Signed-`d` `Q2_0` ALS | Delta / Notes |
+| :--- | :---: | :--- | :---: | :---: | :--- |
+| **`Gemma-4-E2B` Proxy** (`results/e2b_gate_report.md`, Run 3 `72a74d1`) | T4 (`sm_75`) | Holdout Mean KLD | `7.2498` *(Run 1: `8.6251`, corrupt UTF-8 `0xc2`, `0/8` tool-call)* | **`0.7751`** | **`-89.31%`**, `neg_d_share = 0.537..0.576`, `93.34 tok/s` |
+| **`Gemma-4-26B-A4B`** (`results/colab_26b_moe.json`, `results/colab_26b_moe_refit_summary.json`) | L4 (`sm_89`) | `30/30` `ffn_down_exps` Weight MSE (`7.61B`, `ne[0]=704`) | Baseline | **`-71.85%` to `-75.69%`** (mean **`-74.96%`**) | `neg_d_share = 0.507..0.509`, `0 B` delta |
+| **`Gemma-4-26B-A4B`** (`6.6797 GiB` Hero) | L4 (`sm_89`) / RTX 4060 | Holdout PPL / Median KLD / `<\|tool_call>` / Decode | — | **`PPL 16.5029 ± 0.75377`** / **`0.3430`** / **`8/8`** / **`113.59 tok/s`** L4 (`104.2 tok/s` RTX 4060) | Native CUDA `Q2_0` kernels, zero padding |
 
 ## How to Reproduce
 
@@ -71,6 +81,6 @@ cc -O3 -std=c11 -Wall -Wextra -Werror patches/test_q2_0_signed_als.c -lm -o /tmp
 
 ## Checklist Before Submitting Live PR
 
-- [ ] Populate end-to-end `llama-perplexity --kl-divergence` delta on a real `Gemma-4-26B-A4B` or `E2B` checkpoint (`results/e2b_gate_report.json` / `results/colab_26b_kld.json`).
+- [x] Populate end-to-end `llama-perplexity --kl-divergence` delta on a real `Gemma-4-26B-A4B` or `E2B` checkpoint (`results/e2b_gate_report.md` / `results/colab_26b_moe.json` / `results/colab_26b_moe_refit_summary.json`).
 - [ ] Run upstream `test-quantize-fns` and `test-backend-ops` on target llama.cpp checkout after applying the patch.
 - [ ] Link Issue `#34834` in the GitHub PR body (`Fixes #34834` or `Addresses #34834`).

@@ -36,17 +36,31 @@ _DELETE_TAG_RX = re.compile(r'<delete\s+path=["\']([^"\']+)["\']\s*/>')
 _CHOICE_RX = re.compile(r"```choice\s*([^\n`]+)\s*```", re.DOTALL)
 
 
-def _normalize_editor_path(raw_path: str) -> str:
-    """Normalize an Editor path, stripping an optional leading `harness/` prefix.
+_HARNESS_TASK_PREFIX_RX = re.compile(r"^harnesses/[^/]+/harness/")
 
+
+def _normalize_editor_path(raw_path: str) -> str:
+    """Normalize an Editor path, stripping optional leading harness directory prefixes.
+
+    Supported prefixes: `./`, `context/harness/`, `harnesses/<task_id>/harness/`, and `harness/`.
     Path-traversal segments (`..`) and absolute paths are passed through untouched
     so `harness_tree.normalize_rel` / `is_allowed` always reject them loudly.
     """
     cleaned = str(raw_path or "").strip().replace("\\", "/")
-    if cleaned.startswith("./"):
-        cleaned = cleaned[2:]
-    if cleaned.startswith("harness/"):
-        cleaned = cleaned[len("harness/") :]
+    if ".." in Path(cleaned).parts or cleaned.startswith("/"):
+        return cleaned
+    while True:
+        prev = cleaned
+        if cleaned.startswith("./"):
+            cleaned = cleaned[2:]
+        elif cleaned.startswith("context/harness/"):
+            cleaned = cleaned[len("context/harness/") :]
+        elif cleaned.startswith("harness/"):
+            cleaned = cleaned[len("harness/") :]
+        else:
+            cleaned = _HARNESS_TASK_PREFIX_RX.sub("", cleaned, count=1)
+        if cleaned == prev or ".." in Path(cleaned).parts or cleaned.startswith("/"):
+            break
     return cleaned
 
 
