@@ -1,0 +1,50 @@
+{
+  "run_name": "gcp_26b_think_candB_6840m",
+  "timestamp_utc": "2026-12-30T08:05:26Z",
+  "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ThinkB-6840M-Q2_0.gguf",
+  "gguf_bytes": 7172384192,
+  "gguf_gib": 6.6798,
+  "byte_delta_vs_pre_refit": 0,
+  "kld_reference_label": "abliterated_bf16_teacher",
+  "teacher_ngl_used": null,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "chat_template_untampered": true,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "mean_kld": 0.472628,
+  "mean_kld_se": 0.009358,
+  "median_kld": 0.111157,
+  "p99_kld": 4.032652,
+  "max_kld": 14.725766,
+  "pp512_tok_s": 3347.16,
+  "tg128_tok_s": 102.66,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.75,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.6,
+  "closure_direct_pass_rate": 0.9,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": "がなくなるため、メモリを節約できます。\n\n    *   *Wait, I need to make sure I'm answering the user's specific question about \"Gemma 4\".* The logic is the same for all LLMs.\n\n    \n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "値的な安定性を高めることにあります。具体的には、行列 $A^T A$ の最小固有値がゼロに近づくことで生じる「行列の特異性（ill-posedness）」を、$\\lambda I$ を加えることで回避します。これにより、逆問題の解がノイズに対して過剰に反応して発散するのを防ぎ、数値計算における解の精度と安定性を向上\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "スト長 $L$ に対して、メモリ使用量は $O(L)$ で増大します。つまり、16384トークンすべてをメモリに保持する必要があります。\n    *   **Sliding Window Attention:** ウィンドウサイズ $W$ に対して、メモリ使用量は $O(W)$ で済みます。今回のケースでは、163\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 1.0,
+  "peak_vram_mib": 7958.0,
+  "vram_gate_passed": false,
+  "hard_gate_failures": [
+    "peak_vram_mib=7958.0 > 7800.0"
+  ],
+  "hard_gates_passed": false
+}

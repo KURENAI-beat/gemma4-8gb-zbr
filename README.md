@@ -7,25 +7,28 @@ An end-to-end, mathematically audited pipeline for building **8GB-VRAM resident*
 
 ---
 
-## Verified Production Results (Colab `L4` + Dell G15 RTX 4060 Laptop `8,188 MiB`)
+## Verified Production Results (`L4` + Dell G15 RTX 4060 Laptop `8,188 MiB`)
 
 > Real-silicon Bazzite Linux measurements (`results/rtx4060_silicon.json`, `results/think_probe_12b.md`): `554 MiB` OS idle VRAM baseline, `auto-powersave` disabled, **`-ub 64` mandatory** (stock `-ub 512` allocates ~533 MiB compute buffer and triggers immediate CUDA OOM on 8GB desktop GPUs).
 
-| Model / Variant | Size | L4 `16K q8_0` Peak VRAM | RTX 4060 8GB `llama.cpp` | RTX 4060 8GB Ollama | Decode `tg128` | Refusal (20p) | `<\|tool_call>` (8p) | Holdout KLD (`median` / `mean`) | Closure (`direct` / `think`) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| **`12B-QAT` Hero (`Q4_K_M`)** | **`6.4745 GiB`** | `7,800.0 MiB` | **`16K q8_0` `7,712 MiB` PASS** *(stock `Q4_K_M 6.9GB` OOMed)* | **`16K` `6,788 MiB` OK** | `31.5–32.6 tok/s` | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.0329` / `0.2641`** | **`10/10`** / **`9/10`** *(`rec + -n 2048`)* |
-| **`26B-A4B` Primary Hero (`ZBR-Q2_0`)** | **`6.6797 GiB`** | `7,990.0 MiB` *(+190 MiB)* | `ctx 4096 q4_0 ub64` OK *(`>=8K` OOM @ `554 MiB` OS base)* | **`8K` `6,854 MiB` OK** | **`104.2–113.59 tok/s`** | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | `0.3430` / `0.9494` (`PPL=16.50`) | **`9/10`** / `2/10` *(use non-think)* |
-| **`26B-A4B` Strict Sub-Variant (`8GB-Strict-Q2_0`)** | **`6.1718 GiB`** | **`7,468.0 MiB` PASS** | *Pending follow-up check* | *Pending* | **`125.2 tok/s`** (L4) | **`0.0%`** (`0/20`) | `1/8` (`12.5%`) *(trade-off)* | `0.8019` / `1.4411` (`PPL=16.44`) | **`9/10`** / `0/10` *(chat/RP only)* |
+| Model / Variant | Size | L4 `16K q8_0` Peak VRAM | Hard Gate | Decode `tg128` | Refusal (20p) | `<\|tool_call>` (8p) | Holdout KLD (`med` / `mean`) | Thinking ON (`rec_2048` / `budget512`) |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **`26B-A4B` New Flagship Hero (`ThinkA-6600M-Q2_0`)** | **`6.4435 GiB`** | **`7,716.0 MiB` PASS** | **PASS** | **`100.69 tok/s`** *(`pp512=3,183`)* | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.1264` / `0.5092`** | **`10/10 & 6/6`** / **`10/10 & 6/6`** *(direct `10/10`)* |
+| **`26B-A4B` Cand B (`ThinkB-6840M-Q2_0`, ref)** | `6.6798 GiB` | `7,958.0 MiB` *(+158)* | VRAM fail | **`102.66 tok/s`** *(`pp512=3,347`)* | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.1112` / `0.4726`** | **`10/10 & 6/6` (40/40 all 4 modes!)** |
+| **`12B-QAT` Hero (`Q4_K_M`, RTX 4060 verified)** | **`6.4745 GiB`** | `7,800.0 MiB` *(RTX 4060 `7,712 MiB` PASS)* | **PASS** | `31.5–32.6 tok/s` | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.0329` / `0.2641`** | `9/10` *(`rec + -n 2048`, direct `10/10`)* |
+| **`26B-A4B` Legacy v1 (`ZBR-Q2_0`)** | `6.6797 GiB` | `7,990.0 MiB` *(RTX 4060 `ctx 4096 q4_0` / Ollama `8K`)* | VRAM fail | `104.2–113.59 tok/s` | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | `0.3430` / `0.9494` (`PPL=16.50`) | `8/10 & 5/6` / `10/10 & 4/6` *(direct `9/10`)* |
+| **`26B-A4B` Strict Sub-Variant (`8GB-Strict-Q2_0`)** | **`6.1718 GiB`** | **`7,468.0 MiB` PASS** | VRAM pass | **`125.2 tok/s`** (L4) | **`0.0%`** (`0/20`) | `1/8` (`12.5%`) *(trade-off)* | `0.8019` / `1.4411` (`PPL=16.44`) | `0/10` *(chat/RP only, direct `9/10`)* |
+
+> **Breakthrough (`docs/26B_THINKING_ROOT_CAUSE_2026-12-30.md`, `results/gcp_26b_think_sweep_summary.json`):** Pinning always-active `attn_(q|k|v|output)` to `Q4_K` and shared `ffn_(gate|up|down)` to `IQ4_NL` (instead of letting `--target-scoring estimated` crush them into `IQ1_M`/`IQ2_XXS`) cut `26B-A4B` `mean_kld` by **`-46.4%` (`0.9494 -> 0.5092`)**, dropped `16K q8_0` Peak VRAM to **`7,716.0 MiB` (`PASS <= 7,800`)**, and lifted Thinking-ON to **`10/10` closure & `6/6` numeric accuracy** (matching `15.64 GiB` `Q4_K_M`!) while staying **smaller than `12B-QAT`**.
 
 ### 8GB Runtime Quick Notes
 - **Always pass `-ub 64`** in `llama.cpp` on 8GB laptop/desktop GPUs (stock `-ub 512` wastes ~533 MiB compute buffer and OOMs).
-- **`26B-A4B` (`2.27 bpw`) Non-Thinking Instant default:**
-  - `llama-server`: `-ub 64 -c 4096 -ctk q4_0 -ctv q4_0 --jinja --reasoning-budget 0`
-  - Ollama interactive: run **`/set nothink`** at session start (or pass **`"think": false`** in `/api/chat` / `/api/generate`).
-  - For heavy `<|think|>` reasoning or coding inside 8GB VRAM, use **`12B-QAT` (`6.4745 GiB`)** with `temp=0.6, top-p=0.95, min-p=0.01, repeat-penalty=1.05` and `-n 2048`.
+- **`26B-A4B` Flagship (`ThinkA-6600M-Q2_0`, `6.4435 GiB`):**
+  - **Thinking ON (Recommended):** `temp=0.6, top-p=0.95, min-p=0.01, repeat-penalty=1.05` with **`-n 2048`** or **`--reasoning-budget 512`** (`10/10` closure, `0%` loop, `6/6` numeric!).
+  - **Fast Non-Thinking Instant mode:** pass `--reasoning-budget 0` (`llama-server`), run **`/set nothink`** (Ollama interactive), or pass **`"think": false`** (Ollama `/api/chat` / `/api/generate`).
 - **Planned Wave 1 Hugging Face Repositories (separate repos + 1 HF Collection):**
   - `kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF` (staging ready: 5-quant ladder `Q3_K_M`..`Q8_0`)
-  - `kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (staging ready: `8GB-ZBR-Q2_0`, `8GB-Strict-Q2_0`, `Q3_K_M`, `Q4_K_M`; `Q6_K`/`Q8_0` uploaded after flipping public)
+  - `kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (staging ready: **`ThinkA-6600M-Q2_0`**, `8GB-ZBR-Q2_0`, `8GB-Strict-Q2_0`, `Q3_K_M`, `Q4_K_M`; `Q6_K`/`Q8_0` uploaded after flipping public)
 
 ---
 
@@ -77,7 +80,7 @@ An end-to-end, mathematically audited pipeline for building **8GB-VRAM resident*
 │   ├── run_bazzite_silicon_check.py # Real-silicon RTX 4060 Laptop (Bazzite) VRAM/speed/Ollama verifier
 │   └── run_harness2_2cond_colab.py  # 2-condition Harness² local-LLM ablation runner (Wave 2 research)
 ├── recipes/
-│   └── run_full_pipeline.sh         # Reproducible E2E shell pipeline (`e2b_proxy`, `12b_qat`, `26b_moe`, `26b_moe_strict8gb`)
+│   └── run_full_pipeline.sh         # Reproducible E2E shell pipeline (`e2b_proxy`, `12b_qat`, `26b_moe`, `26b_moe_strict8gb`, `26b_moe_think8gb`)
 ├── notebooks/
 │   └── colab_pipeline.ipynb         # Turnkey Google Colab (T4/L4/A100) runner syncing results back to GitHub
 └── results/                         # Tracked JSON/Markdown logs (`colab_12b_qat.*`, `colab_26b_moe.*`, `rtx4060_silicon.*`, `think_probe_12b.md`, `harness2_*`)

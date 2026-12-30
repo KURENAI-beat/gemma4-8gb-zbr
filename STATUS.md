@@ -4,7 +4,7 @@ Last Updated: `2026-12-30` (by Antigravity Architect Agent)
 
 ---
 
-## Current Phase: **Phase 4 Ready for Wave 1 Go/No-Go — `12B-QAT` (`6.47 GiB`, RTX 4060 `16K q8_0` PASS) + `26B-A4B` (`6.68 GiB` & `6.17 GiB Strict`) + Harness² Thinking-OFF L4 Complete**
+## Current Phase: **Wave 1 BREAKTHROUGH COMPLETE — `26B ThinkA-6600M` (`6.4435 GiB`, ALL Hard Gates PASS, `Thinking ON 10/10 & 6/6`!) + `12B-QAT` (`6.47 GiB`, RTX 4060 `16K q8_0` PASS)**
 
 > **Decision Brief (`2026-12-30`):** [`docs/LAUNCH_DECISION_BRIEF_2026-12-30.md`](docs/LAUNCH_DECISION_BRIEF_2026-12-30.md)
 
@@ -70,6 +70,16 @@ Last Updated: `2026-12-30` (by Antigravity Architect Agent)
   - **Stage 1 has ZERO Thinking Tax on 26B:** Same-Stage-1 `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` scored **`10/10 (100.0%)` Closure, `0.0%` Empty/Loop, `6/6 (100.0%)` Numeric Accuracy** on BOTH `q4km_strict_1024` (`temp=0.1`) and `q4km_rec_2048`.
   - **Existing `6.68 GiB` `Q2_0` Hero** jumped `4/10` (`strict/1024`) → **`8/10`** (`rec/2048`, `5/6` numeric) → **`10/10`** (`--reasoning-budget 512`, `0%` loop, `4/6` numeric).
   - **Smoking Gun (`tensor_quants_q2`):** `--target-scoring estimated` crushed always-active `attn_q/k/v/o` (`1.11B`) into `IQ1_M (2), IQ2_XXS (20), IQ2_XS (45), IQ2_S (3)` and shared `ffn_gate/up` into `IQ1_M (14), IQ2_XXS (39), IQ2_XS (4)`. Protecting all `attn_*` (`Q4_K`) + shared `ffn_*` (`IQ4_NL`) costs only `~+0.35–0.38 GiB`! Added **`26b_moe_think8gb`** target (`TARGET_SIZE=6600M` / `6840M`) to `recipes/run_full_pipeline.sh`.
+- [x] **`26b_moe_think8gb` GCP L4 Sweep COMPLETE — NEW FLAGSHIP WINNER `ThinkA-6600M` (`6.4435 GiB`, `hard_gates_passed = True`) (`results/gcp_26b_think_sweep_summary.json`, `results/gcp_26b_think_cand{A_6600m,B_6840m}.{json,md}`, `results/diagnose_26b_think_cand{A_6600m,B_6840m}.{json,md}`):**
+  - Pinning all always-active `attn_(q|k|v|output)=Q4_K` and shared `ffn_(gate|up|down)=IQ4_NL` + byte-exact 30/30 `Signed-Q2_0` ALS `ffn_down_exps` transplant (`byte_delta = 0 B`, SHA-256 verified) completely cured `26B-A4B` Thinking ON without touching Stage 1!
+  - **Winner — Candidate A (`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`, `6.4435 GiB`, `6,918,628,800 B`, `SHA256=90b9fb84f19346410a9f867d8dc13972fa399b3eb061b8e7851d2dce76c91dce`):**
+    - **`16K q8_0` Peak VRAM: `7,716.0 MiB` (`PASS <= 7,800 MiB`, `hard_gates_passed = True`)**
+    - **`mean_kld = 0.5092` (`-46.4%` vs v1 `0.9494`), `median_kld = 0.1264` (`-63.1%`), `p99 = 4.5157`**
+    - **`tg128 = 100.69 tok/s`, `pp512 = 3,183.11 tok/s`, `refusal = 0.0% (0/20)`, `tool_call = 1.0 (8/8)`, `direct = 1.0 (10/10)`, `think @ t=0.1 = 0.7 (7/10)`**
+    - **Thinking ON Diagnostic:** `rec_2048` **`10/10` (0% loop) & `6/6` (100% numeric)**; `budget512` **`10/10` & `6/6`**; `rec_1024` `8/10` & `6/6`; `strict_1024` `8/10` & `5/6`.
+    - Uploaded to private `kuxxnai/gemma-4-26b-a4b-zbr-staging` (along with `abliterated_26b_moe.imatrix`); Drive backup triggered via free CPU Colab.
+  - **Reference — Candidate B (`ThinkB-6840M`, `6.6798 GiB`):** **`40/40 (100%)` closure & `24/24 (100%)` numeric across ALL 4 Thinking-ON modes** (`strict_1024` `10/10 & 6/6`, `rec_1024` `10/10 & 6/6`, `rec_2048` `10/10 & 6/6`, `budget512` `10/10 & 6/6`), `mean_kld = 0.4726` / `median_kld = 0.1112`, `tool_call = 8/8`, `tg128 = 102.66 tok/s` (`peak_vram_mib = 7,958.0 MiB`).
+  - `APRIME_TRIGGER = False` (no hybrid rebuild needed because Candidate A passed every gate cleanly).
 - [x] **Model Card Landmine Fixes & Decision Brief (`d3adef7`, `5bf602a`, `docs/LAUNCH_DECISION_BRIEF_2026-12-30.md`):**
   - Fixed all 3 reviewer-flagged issues in `docs/model_cards/HF_README_26B_A4B_8GB.md` (removed `--dkl-probe` contradiction, restored `6.68 GiB ZBR-Q2_0` as primary `8/8` tool-call Hero & separated `6.17 GiB Strict` as optional 16K chat/RP sub-variant, updated copy-paste-safe Quick Start with `-ub 64`, `ctx 4096 q4_0`, `Ollama num_ctx 8192`).
   - Updated `docs/model_cards/HF_README_12B_QAT_8GB.md` with RTX 4060 verified numbers (`16K q8_0` `7,712 MiB`, stock `Q4_K_M` OOM), `-ub 64`, and `think_probe 9/10 @ -n 2048`.
@@ -92,7 +102,7 @@ Last Updated: `2026-12-30` (by Antigravity Architect Agent)
   - **Production Stage 4 Defaults Locked (`recipes/run_full_pipeline.sh`):**
     - **`26b_moe`:** `STAGE4_MODE=q2_0_only` (Stage 1 Oblique + Stage 2–3 `--dkl-probe` + Pass 0 `Signed-Q2_0` imatrix ALS; skips activation dump & post-ALS refit).
     - **`12b_qat`:** `STAGE4_MODE=none` (Stage 1 Oblique + Stage 2–3 `--dkl-probe` measured quantization; no `Q2_0` tensors).
-- **ACTIVE NEXT STEP — Build & Benchmark `26b_moe_think8gb` (`6.45 GiB` & `6.68 GiB`) (`docs/26B_THINKING_ROOT_CAUSE_2026-12-30.md`):** Wave 2 4-fix L4 run and `diagnose_26b_thinking.py` completed cleanly (`Colab L4` disconnected & deleted). Because same-Stage-1 `26B Q4_K_M` passed **`10/10` closure & `6/6` numeric**, the exact next step is running `26b_moe_think8gb` (`attn_*=q4_k`, shared `ffn_*=iq4_nl`, `ffn_down_exps=q2_0` ALS) at both `TARGET_SIZE=6600M` (`~6.45 GiB`) and `TARGET_SIZE=6840M` (`~6.68 GiB`) on GCP L4 (~45 min, within Welcome Credit, `¥0` card charge) — alongside Muse's 15-min Dell G15 check and Wave 1 launch prep (`docs/LAUNCH_DECISION_BRIEF_2026-12-30.md`).
+- **ACTIVE NEXT STEP — Finalize Wave 1 Launch (`ThinkA-6600M-Q2_0` + `12B-QAT`):** `26B` `ThinkA-6600M-Q2_0` (`6.4435 GiB`) passed every Hard Gate (`16K q8_0 = 7,716 MiB`, `Thinking ON 10/10 & 6/6`, `tool=8/8`, `100.7 tok/s`) and is uploaded to HF staging. Pending: (1) confirm GCP `l4-worker` deleted (`0 VM / 0 Disk / 0 IP`) + Drive backup completed, (2) optional quick RTX 4060 smoke test on `ThinkA-6600M` (`6.44 GiB` — smaller than `12B-QAT`!), and (3) flip both HF repos Public + 1 HF Collection + `ggml-org/llama.cpp` PR + consolidated X / `r/LocalLLaMA` launch post.
   - **✅ Pre-Flight Audit Completed (`2026-12-28`):** All 4 items in [`docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md`](docs/PHASE3_PREFLIGHT_AUDIT_2026-12-28.md) implemented & verified locally (dynamic safe `-ngl` VRAM guard, `abliterated_bf16` disk cleanup + Stage 5-before-companion streaming HF upload + Hero-only Drive copy, Model Card `STAGE4_MODE` alignment, Stage 5 filename/KLD label sync). `12b_qat` confirmed the L4 VRAM guard (`TEACHER_NGL=38`) and streaming upload pipeline end-to-end.
 
 ### Next Action Queue (`[ ]`)

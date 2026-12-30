@@ -64,7 +64,8 @@ Measured end-to-end with `refit_gguf_scales.py` Pass 0 (identical signed-`d` 4-l
 | :--- | :---: | :--- | :---: | :---: | :--- |
 | **`Gemma-4-E2B` Proxy** (`results/e2b_gate_report.md`, Run 3 `72a74d1`) | T4 (`sm_75`) | Holdout Mean KLD | `7.2498` *(Run 1: `8.6251`, corrupt UTF-8 `0xc2`, `0/8` tool-call)* | **`0.7751`** | **`-89.31%`**, `neg_d_share = 0.537..0.576`, `93.34 tok/s` |
 | **`Gemma-4-26B-A4B`** (`results/colab_26b_moe.json`, `results/colab_26b_moe_refit_summary.json`) | L4 (`sm_89`) | `30/30` `ffn_down_exps` Weight MSE (`7.61B`, `ne[0]=704`) | Baseline | **`-71.85%` to `-75.69%`** (mean **`-74.96%`**) | `neg_d_share = 0.507..0.509`, `0 B` delta |
-| **`Gemma-4-26B-A4B`** (`6.6797 GiB` Hero) | L4 (`sm_89`) / RTX 4060 | Holdout PPL / Median KLD / `<\|tool_call>` / Decode | — | **`PPL 16.5029 ± 0.75377`** / **`0.3430`** / **`8/8`** / **`113.59 tok/s`** L4 (`104.2 tok/s` RTX 4060) | Native CUDA `Q2_0` kernels, zero padding |
+| **`Gemma-4-26B-A4B`** (`6.6797 GiB` Legacy v1) | L4 (`sm_89`) / RTX 4060 | Holdout PPL / Median KLD / `<\|tool_call>` / Decode | — | **`PPL 16.5029 ± 0.75377`** / **`0.3430`** / **`8/8`** / **`113.59 tok/s`** L4 (`104.2 tok/s` RTX 4060) | Native CUDA `Q2_0` kernels, zero padding |
+| **`Gemma-4-26B-A4B`** (`6.4435 GiB` **`ThinkA-6600M`**, `results/gcp_26b_think_sweep_summary.json`) | L4 (`sm_89`) | KLD (`med`/`mean`) / VRAM `16K q8_0` / `<\|tool_call>` / Think ON | — | **`0.1264` / `0.5092`** / **`7,716 MiB` PASS** / **`8/8`** / **`10/10 & 6/6`** (`100.69 tok/s`) | Protecting `attn_*`=`Q4_K` & shared `ffn_*`=`IQ4_NL` + Signed-`Q2_0` ALS |
 
 ## How to Reproduce
 

@@ -1,0 +1,48 @@
+{
+  "run_name": "gcp_26b_think_candA_6600m",
+  "timestamp_utc": "2026-12-30T07:30:12Z",
+  "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf",
+  "gguf_bytes": 6918628800,
+  "gguf_gib": 6.4435,
+  "byte_delta_vs_pre_refit": 0,
+  "kld_reference_label": "abliterated_bf16_teacher",
+  "teacher_ngl_used": 10,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "chat_template_untampered": true,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "mean_kld": 0.509162,
+  "mean_kld_se": 0.009996,
+  "median_kld": 0.126394,
+  "p99_kld": 4.515665,
+  "max_kld": 15.320192,
+  "pp512_tok_s": 3183.11,
+  "tg128_tok_s": 100.69,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.85,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.7,
+  "closure_direct_pass_rate": 1.0,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": "52$.\n    *   $8188 - 6837.52 = 1350.48$.\n    *   $1350.48 / 1024 = 1.32$.\n\n    *   Conclusion:\n        1.  Model size: 6,837.52 MiB\n        2.  Margin: 1,350.\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "が「良条件（well-conditioned）」になるため、数値計算における解の爆発を防ぎ、安定した解を得ることが可能になります。<channel|>**思考プロセス**\nTikhonov正則化の数値的なメリットは、行列の「条件数（condition number）」の改善にあります。通常の最小二乗法（$A^T A\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "が限定されているため、窓のサイズ（1024）分だけのキャッシュを保持すれば済む。\n\n    *   *Wait, is there a nuance?* In implementation, the KV cache is often a fixed-size buffer or a sliding buffer.\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 1.0,
+  "peak_vram_mib": 7716.0,
+  "vram_gate_passed": true,
+  "hard_gate_failures": [],
+  "hard_gates_passed": true
+}
