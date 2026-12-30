@@ -25,11 +25,15 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import urllib.error
+import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -41,7 +45,6 @@ from refit_gguf_scales import audit_gguf_structure, parse_gguf_file
 from run_eval_gates import (
     CLOSURE_TEST_PROMPTS,
     TOOL_CALL_TEST_CASES,
-    PeakVRAMMonitor,
     check_gemma4_closure,
     check_gemma4_tool_call,
     extract_gguf_chat_template_sha256,
@@ -49,6 +52,86 @@ from run_eval_gates import (
     normalize_prompt_for_llama_completion,
     resolve_completion_binary,
 )
+
+
+class DualVRAMMonitor:
+    """Poll BOTH GPU-wide total memory.used (incl. OS baseline) AND compute-apps sum (process-only)."""
+
+    def __init__(self, gpu_index: int = 0, interval_sec: float = 0.05) -> None:
+        self.gpu_index = gpu_index
+        self.interval_sec = interval_sec
+        self.peak_mib: float = 0.0
+        self.peak_process_mib: float = 0.0
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def _poll_once(self) -> None:
+        try:
+            raw = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "-i",
+                    str(self.gpu_index),
+                    "--query-gpu=memory.used",
+                    "--format=csv,noheader,nounits",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            ).strip()
+            for line in raw.splitlines():
+                line = line.strip()
+                if line and line != "[N/A]":
+                    val = float(line)
+                    if val > self.peak_mib:
+                        self.peak_mib = val
+                    break
+        except Exception:
+            pass
+
+        try:
+            raw_apps = subprocess.check_output(
+                [
+                    "nvidia-smi",
+                    "-i",
+                    str(self.gpu_index),
+                    "--query-compute-apps=used_memory",
+                    "--format=csv,noheader,nounits",
+                ],
+                text=True,
+                stderr=subprocess.DEVNULL,
+                timeout=3,
+            ).strip()
+            proc_sum = 0.0
+            for line in raw_apps.splitlines():
+                line = line.strip()
+                if line and line != "[N/A]":
+                    try:
+                        proc_sum += float(line)
+                    except ValueError:
+                        pass
+            if proc_sum > self.peak_process_mib:
+                self.peak_process_mib = proc_sum
+        except Exception:
+            pass
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self._poll_once()
+            self._stop.wait(self.interval_sec)
+
+    def __enter__(self) -> "DualVRAMMonitor":
+        self._stop.clear()
+        self._poll_once()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+        self._thread.start()
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+        self._poll_once()
 
 UPSTREAM_CHAT_TEMPLATE_SHA256 = "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4"
 
@@ -154,7 +237,7 @@ def collect_gpu_baseline(gpu_index: int = 0) -> Dict[str, Any]:
 
 
 def parse_llama_stderr_metrics(stderr_text: str) -> Dict[str, Any]:
-    """Extract layer offload count, CUDA buffer breakdown, timings, and OOM flags from llama.cpp stderr."""
+    """Extract layer offload count, CUDA buffer breakdown, flash_attn, timings, OOM flags, and diag lines."""
     out: Dict[str, Any] = {
         "offloaded_layers": None,
         "total_layers": None,
@@ -162,9 +245,11 @@ def parse_llama_stderr_metrics(stderr_text: str) -> Dict[str, Any]:
         "cuda_model_mib": None,
         "cuda_kv_mib": None,
         "cuda_compute_mib": None,
+        "flash_attn_reported": None,
         "prompt_tok_s": None,
         "eval_tok_s": None,
         "oom_detected": False,
+        "stderr_diag_lines": [],
     }
     m_off = re.search(r"offloaded\s+(\d+)\s*/\s*(\d+)\s+layers\s+to\s+GPU", stderr_text, flags=re.IGNORECASE)
     if m_off:
@@ -173,17 +258,23 @@ def parse_llama_stderr_metrics(stderr_text: str) -> Dict[str, Any]:
         out["total_layers"] = tot
         out["offload_zero"] = (tot > 0 and off == tot)
 
-    m_mod = re.search(r"CUDA\d*\s+model\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
+    m_mod = re.search(r"(?:CUDA\d*|GPU\d*)\s+model\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
     if m_mod:
         out["cuda_model_mib"] = float(m_mod.group(1))
 
-    m_kv = re.search(r"CUDA\d*\s+KV\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
+    m_kv = re.search(r"(?:CUDA\d*|GPU\d*)\s+KV\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
+    if not m_kv:
+        m_kv = re.search(r"llama_kv_cache.*?buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
     if m_kv:
         out["cuda_kv_mib"] = float(m_kv.group(1))
 
-    m_comp = re.search(r"CUDA\d*\s+compute\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
+    m_comp = re.search(r"(?:CUDA\d*|GPU\d*)\s+compute\s+buffer\s+size\s*=\s*([0-9]+(?:\.[0-9]+)?)\s*MiB", stderr_text, flags=re.IGNORECASE)
     if m_comp:
         out["cuda_compute_mib"] = float(m_comp.group(1))
+
+    m_fa = re.search(r"(?:flash_attn(?:_type)?)\s*=\s*([^\s,;]+)", stderr_text, flags=re.IGNORECASE)
+    if m_fa:
+        out["flash_attn_reported"] = m_fa.group(1)
 
     m_pp = re.search(r"prompt\s+eval\s+time\s*=.*?\(\s*([0-9]+(?:\.[0-9]+)?)\s+tokens\s+per\s+second\)", stderr_text, flags=re.IGNORECASE)
     if m_pp:
@@ -195,6 +286,19 @@ def parse_llama_stderr_metrics(stderr_text: str) -> Dict[str, Any]:
 
     if re.search(r"(out of memory|cudaMalloc failed|failed to allocate|GGML_ASSERT.*alloc)", stderr_text, flags=re.IGNORECASE):
         out["oom_detected"] = True
+
+    diag_re = re.compile(
+        r"(offloaded\s+\d+\s*/\s*\d+|buffer\s+size\s*=|flash_attn|n_ubatch|n_batch|n_ctx\s*=|out of memory|cudaMalloc failed|failed to allocate)",
+        flags=re.IGNORECASE,
+    )
+    diag_lines: List[str] = []
+    for raw_ln in stderr_text.splitlines():
+        ln = raw_ln.strip()
+        if ln and diag_re.search(ln):
+            diag_lines.append(ln[:200])
+            if len(diag_lines) >= 25:
+                break
+    out["stderr_diag_lines"] = diag_lines
     return out
 
 
@@ -246,6 +350,7 @@ def _run_completion_capture(
     if min_p is not None:
         cmd.extend(["--min-p", str(min_p)])
     try:
+        env = {**os.environ, "LLAMA_LOG_VERBOSITY": "4"}
         proc = subprocess.run(
             cmd,
             text=True,
@@ -255,6 +360,7 @@ def _run_completion_capture(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             timeout=timeout_sec,
+            env=env,
             check=False,
         )
         return proc.stdout or "", proc.stderr or "", proc.returncode
@@ -262,10 +368,10 @@ def _run_completion_capture(
         return "", "TIMEOUT", -1
 
 
-def run_llama_bench_kv(llama_bin_dir: Path, gguf_path: Path, kv_type: str) -> Dict[str, float]:
+def _run_llama_bench_once(llama_bin_dir: Path, gguf_path: Path, kv_type: str, ubatch: int) -> Tuple[Dict[str, float], bool]:
     bench_bin = llama_bin_dir / "llama-bench"
     if not bench_bin.exists():
-        return {}
+        return {}, False
     cmd = [
         str(bench_bin),
         "-m",
@@ -279,7 +385,7 @@ def run_llama_bench_kv(llama_bin_dir: Path, gguf_path: Path, kv_type: str) -> Di
         "-ctv",
         kv_type,
         "-ub",
-        "64",
+        str(ubatch),
         "-p",
         "512",
         "-n",
@@ -290,35 +396,72 @@ def run_llama_bench_kv(llama_bin_dir: Path, gguf_path: Path, kv_type: str) -> Di
         "json",
     ]
     try:
-        out = subprocess.check_output(cmd, text=True, encoding="utf-8", errors="replace", stderr=subprocess.DEVNULL)
-        rows = json.loads(out)
+        proc = subprocess.run(
+            cmd,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if proc.returncode != 0:
+            return {}, False
+        rows = json.loads(proc.stdout or "[]")
     except Exception:
-        return {}
+        return {}, False
     res: Dict[str, float] = {}
     for row in rows:
         if row.get("n_prompt", 0) > 0 and row.get("n_gen", 0) == 0:
             res["pp512_tok_s"] = round(float(row.get("avg_ts", 0.0)), 2)
         elif row.get("n_gen", 0) > 0:
             res["tg128_tok_s"] = round(float(row.get("avg_ts", 0.0)), 2)
-    return res
+    return res, bool(res)
 
 
-def run_ollama_smoke_test(gguf_path: Path, num_ctx: int, label: str) -> Dict[str, Any]:
-    out: Dict[str, Any] = {"checked": True, "ok": False, "num_ctx": num_ctx}
-    try:
-        ver = subprocess.check_output(["ollama", "--version"], text=True, stderr=subprocess.STDOUT).strip()
-        out["ollama_version"] = ver
-    except Exception as e:
-        out["error"] = f"ollama_not_available: {e}"
-        return out
+def run_llama_bench_kv(llama_bin_dir: Path, gguf_path: Path, kv_type: str) -> Dict[str, Any]:
+    res, _ok64 = _run_llama_bench_once(llama_bin_dir, gguf_path, kv_type, ubatch=64)
+    out: Dict[str, Any] = dict(res)
+    res512, ok512 = _run_llama_bench_once(llama_bin_dir, gguf_path, kv_type, ubatch=512)
+    if ok512:
+        out["pp512_ub512_tok_s"] = res512.get("pp512_tok_s")
+        out["tg128_ub512_tok_s"] = res512.get("tg128_tok_s")
+    else:
+        out["pp512_ub512_tok_s"] = "oom_or_failed"
+        out["tg128_ub512_tok_s"] = "oom_or_failed"
+    return out
 
-    tag = f"zbr-check-{label}-{int(time.time())}"
+
+def _run_ollama_case(gguf_path: Path, label: str, case_name: str, num_ctx: int, num_batch: Optional[int]) -> Dict[str, Any]:
+    rec: Dict[str, Any] = {
+        "case": case_name,
+        "num_ctx": num_ctx,
+        "num_batch": num_batch,
+        "ok": False,
+        "peak_vram_mib": None,
+        "peak_process_vram_mib": None,
+        "ollama_ps": None,
+        "api_think_false_ok": None,
+        "api_think_false_sample": None,
+    }
+    tag = f"zbr-check-{label}-{case_name}-{int(time.time())}"
+    mf_lines = [f"FROM {gguf_path.resolve()}", f"PARAMETER num_ctx {num_ctx}"]
+    if num_batch is not None:
+        mf_lines.append(f"PARAMETER num_batch {num_batch}")
+    env = {**os.environ, "OLLAMA_KEEP_ALIVE": "30s"}
     with tempfile.TemporaryDirectory() as td:
         mf = Path(td) / "Modelfile"
-        mf.write_text(f"FROM {gguf_path.resolve()}\nPARAMETER num_ctx {num_ctx}\n", encoding="utf-8")
+        mf.write_text("\n".join(mf_lines) + "\n", encoding="utf-8")
         try:
-            subprocess.run(["ollama", "create", tag, "-f", str(mf)], check=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-            with PeakVRAMMonitor(interval_sec=0.05) as mon:
+            subprocess.run(
+                ["ollama", "create", tag, "-f", str(mf)],
+                check=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                env=env,
+            )
+            with DualVRAMMonitor(interval_sec=0.05) as mon:
                 p = subprocess.run(
                     ["ollama", "run", tag, "704を64で割った商と余りを1文で答えてください。"],
                     check=True,
@@ -328,14 +471,84 @@ def run_ollama_smoke_test(gguf_path: Path, num_ctx: int, label: str) -> Dict[str
                     encoding="utf-8",
                     errors="replace",
                     timeout=180,
+                    env=env,
                 )
-            out["ok"] = True
-            out["peak_vram_mib"] = round(mon.peak_mib, 1)
-            out["sample_output"] = (p.stdout or "").strip()[:300]
+            ps_proc = subprocess.run(
+                ["ollama", "ps"],
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                check=False,
+                env=env,
+            )
+            rec["ok"] = True
+            rec["peak_vram_mib"] = round(mon.peak_mib, 1)
+            rec["peak_process_vram_mib"] = round(mon.peak_process_mib, 1)
+            rec["ollama_ps"] = (ps_proc.stdout or "").strip()
+            rec["sample_output"] = (p.stdout or "").strip()[:300]
+
+            # Best-effort Thinking-OFF API check via local Ollama HTTP daemon
+            opts: Dict[str, Any] = {"num_ctx": num_ctx}
+            if num_batch is not None:
+                opts["num_batch"] = num_batch
+            payload = json.dumps(
+                {
+                    "model": tag,
+                    "messages": [{"role": "user", "content": "704を64で割った商と余りを1文で答えてください。"}],
+                    "think": False,
+                    "stream": False,
+                    "options": opts,
+                }
+            ).encode("utf-8")
+            req = urllib.request.Request(
+                "http://127.0.0.1:11434/api/chat",
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=90) as resp:
+                    body = json.loads(resp.read().decode("utf-8", errors="replace"))
+                msg_content = ((body.get("message") or {}).get("content") or "").strip()
+                msg_thinking = ((body.get("message") or {}).get("thinking") or "").strip()
+                rec["api_think_false_ok"] = bool(msg_content) and not bool(msg_thinking)
+                rec["api_think_false_sample"] = msg_content[:200]
+            except Exception as api_exc:
+                rec["api_think_false_ok"] = False
+                rec["api_think_false_error"] = f"{type(api_exc).__name__}: {api_exc}"
         except Exception as e:
-            out["error"] = f"{type(e).__name__}: {e}"
+            rec["error"] = f"{type(e).__name__}: {e}"
         finally:
             subprocess.run(["ollama", "rm", tag], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return rec
+
+
+def run_ollama_smoke_test(gguf_path: Path, num_ctx: int, label: str) -> Dict[str, Any]:
+    out: Dict[str, Any] = {"checked": True, "ok": False, "num_ctx": num_ctx, "cases": []}
+    try:
+        ver = subprocess.check_output(["ollama", "--version"], text=True, stderr=subprocess.STDOUT).strip()
+        out["ollama_version"] = ver
+    except Exception as e:
+        out["error"] = f"ollama_not_available: {e}"
+        return out
+
+    # 1) Default Modelfile (num_ctx 8192)
+    c_def = _run_ollama_case(gguf_path, label, "default_8k", num_ctx=8192, num_batch=None)
+    out["cases"].append(c_def)
+    # 2) Explicit num_batch=64 at 8K
+    c_nb8 = _run_ollama_case(gguf_path, label, "nb64_8k", num_ctx=8192, num_batch=64)
+    out["cases"].append(c_nb8)
+    # 3) If 8K num_batch=64 succeeds, also test 16K num_batch=64
+    if c_nb8.get("ok"):
+        c_nb16 = _run_ollama_case(gguf_path, label, "nb64_16k", num_ctx=16384, num_batch=64)
+        out["cases"].append(c_nb16)
+
+    primary = c_nb8 if c_nb8.get("ok") else c_def
+    out["ok"] = bool(primary.get("ok"))
+    out["peak_vram_mib"] = primary.get("peak_vram_mib")
+    out["peak_process_vram_mib"] = primary.get("peak_process_vram_mib")
+    out["ollama_ps"] = primary.get("ollama_ps")
+    out["sample_output"] = primary.get("sample_output")
     return out
 
 
@@ -386,7 +599,7 @@ def verify_single_model(
             "<|turn>user\n704を256と64で割った商と余りを簡潔に答えてください。<turn|>\n"
             "<|turn>model\n<|channel>thought\n<channel|>"
         )
-        with PeakVRAMMonitor(interval_sec=0.05) as mon:
+        with DualVRAMMonitor(interval_sec=0.05) as mon:
             _out, stderr_txt, rc = _run_completion_capture(
                 comp_bin,
                 gguf_path,
@@ -406,6 +619,7 @@ def verify_single_model(
             "kv_type": kv_type,
             "exit_code": rc,
             "peak_vram_mib": round(mon.peak_mib, 1),
+            "peak_process_vram_mib": round(mon.peak_process_mib, 1),
             "fits_vram_cap": (rc == 0 and not parsed_err["oom_detected"] and mon.peak_mib <= vram_cap_mib and mon.peak_mib > 0),
             **parsed_err,
         }
@@ -413,8 +627,10 @@ def verify_single_model(
         if best_safe_cfg is None and entry["fits_vram_cap"] and (entry["offload_zero"] is not False):
             best_safe_cfg = (ctx_size, kv_type)
         print(
-            f"[{label}] sweep ctx={ctx_size:5d} kv={kv_type:4s} | peak={entry['peak_vram_mib']:7.1f} MiB | "
-            f"offload_zero={entry['offload_zero']} | oom={entry['oom_detected']} | tg={entry['eval_tok_s']}",
+            f"[{label}] sweep ctx={ctx_size:5d} kv={kv_type:4s} | gpu_tot={entry['peak_vram_mib']:7.1f} | "
+            f"proc={entry['peak_process_vram_mib']:7.1f} MiB | offload_zero={entry['offload_zero']} | "
+            f"bufs={entry['cuda_model_mib']}/{entry['cuda_kv_mib']}/{entry['cuda_compute_mib']} | "
+            f"fa={entry['flash_attn_reported']} | oom={entry['oom_detected']} | tg={entry['eval_tok_s']}",
             flush=True,
         )
 
@@ -534,21 +750,25 @@ def format_silicon_markdown(report: Dict[str, Any]) -> str:
                 "",
                 f"- **Integrity:** `tied={m['tied_word_embeddings']}`, `mm_leak={m['multimodal_leak_count']}`, `chat_template_match={m['chat_template_matches_upstream']}`, `tool_call={m['tool_call_rate']}`",
                 "",
-                "### Context / KV VRAM Sweep (`-ngl 99 --flash-attn on`)",
+                "### Context / KV VRAM Sweep (`-ngl 99 --flash-attn on -ub 64`, `LLAMA_LOG_VERBOSITY=4`)",
                 "",
-                "| `ctx` | KV Type | Peak VRAM (MiB) | Fits Cap | Offload=0 | Model / KV / Compute (MiB) | Smoke `tg` (tok/s) | OOM |",
-                "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
+                "| `ctx` | KV Type | GPU Total Peak (MiB, incl. OS) | Process Peak (MiB) | Fits Cap | Offload=0 | Model / KV / Compute (MiB) | Flash-Attn | Smoke `tg` (tok/s) | OOM |",
+                "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |",
             ]
         )
         for s in m.get("vram_sweep", []):
             bufs = f"{s['cuda_model_mib']} / {s['cuda_kv_mib']} / {s['cuda_compute_mib']}"
             lines.append(
-                f"| `{s['ctx_size']}` | `{s['kv_type']}` | `{s['peak_vram_mib']}` | `{s['fits_vram_cap']}` | `{s['offload_zero']}` | `{bufs}` | `{s['eval_tok_s']}` | `{s['oom_detected']}` |"
+                f"| `{s['ctx_size']}` | `{s['kv_type']}` | `{s['peak_vram_mib']}` | `{s.get('peak_process_vram_mib')}` | "
+                f"`{s['fits_vram_cap']}` | `{s['offload_zero']}` | `{bufs}` | `{s.get('flash_attn_reported')}` | `{s['eval_tok_s']}` | `{s['oom_detected']}` |"
             )
         if m.get("llama_bench"):
-            lines.extend(["", "### `llama-bench` (`p=512`, `n=128`, `r=3`)", ""])
+            lines.extend(["", "### `llama-bench` (`p=512`, `n=128`, `r=3`, `-ub 64` vs `-ub 512`)", ""])
             for kv, vals in m["llama_bench"].items():
-                lines.append(f"- KV `{kv}`: `pp512={vals.get('pp512_tok_s', 'N/A')} tok/s`, `tg128={vals.get('tg128_tok_s', 'N/A')} tok/s`")
+                lines.append(
+                    f"- KV `{kv}`: `-ub 64`: `pp512={vals.get('pp512_tok_s', 'N/A')} tok/s`, `tg128={vals.get('tg128_tok_s', 'N/A')} tok/s` | "
+                    f"`-ub 512`: `pp512={vals.get('pp512_ub512_tok_s', 'N/A')}`, `tg128={vals.get('tg128_ub512_tok_s', 'N/A')}`"
+                )
         if m.get("sampling_closure"):
             lines.extend(
                 [
@@ -568,9 +788,18 @@ def format_silicon_markdown(report: Dict[str, Any]) -> str:
             lines.extend(
                 [
                     "",
-                    f"- **Ollama Smoke Test:** `ok={ol.get('ok')}`, `num_ctx={ol.get('num_ctx')}`, `peak_vram_mib={ol.get('peak_vram_mib', 'N/A')}`, `ver={ol.get('ollama_version', ol.get('error', 'N/A'))}`",
+                    f"### Ollama Smoke Test (`{ol.get('ollama_version', ol.get('error', 'N/A'))}`)",
+                    "",
+                    f"- Primary: `ok={ol.get('ok')}`, `num_ctx={ol.get('num_ctx')}`, `gpu_total_peak={ol.get('peak_vram_mib', 'N/A')} MiB`, `proc_peak={ol.get('peak_process_vram_mib', 'N/A')} MiB`",
                 ]
             )
+            for c in ol.get("cases", []):
+                ps_oneline = (c.get("ollama_ps") or "").replace("\n", " | ")
+                lines.append(
+                    f"- Case `{c.get('case')}` (`num_ctx={c.get('num_ctx')}`, `num_batch={c.get('num_batch')}`): "
+                    f"`ok={c.get('ok')}`, `gpu_total={c.get('peak_vram_mib')} MiB`, `proc={c.get('peak_process_vram_mib')} MiB`, "
+                    f"`api_think_false={c.get('api_think_false_ok')}`, `ps=\"{ps_oneline}\"`"
+                )
         if m.get("practical_samples"):
             lines.extend(["", "### Practical Prompt Excerpts (`recommended` sampling)", ""])
             for smp in m["practical_samples"]:
@@ -591,6 +820,7 @@ def run_self_test() -> None:
         "CUDA0 model buffer size = 6840.25 MiB\n"
         "CUDA0 KV buffer size = 276.00 MiB\n"
         "CUDA0 compute buffer size = 512.50 MiB\n"
+        "llama_context: flash_attn = 1\n"
         "llama_perf_context_print: prompt eval time = 100.00 ms / 100 tokens ( 1000.00 tokens per second)\n"
         "llama_perf_context_print: eval time = 500.00 ms / 55 tokens ( 110.50 tokens per second)\n"
     )
@@ -599,9 +829,11 @@ def run_self_test() -> None:
     assert pg["cuda_model_mib"] == 6840.25
     assert pg["cuda_kv_mib"] == 276.0
     assert pg["cuda_compute_mib"] == 512.5
+    assert pg["flash_attn_reported"] == "1"
     assert pg["prompt_tok_s"] == 1000.0
     assert pg["eval_tok_s"] == 110.5
     assert pg["oom_detected"] is False
+    assert len(pg["stderr_diag_lines"]) >= 4
 
     oom_err = "ggml_backend_cuda_buffer_type_alloc_buffer: allocating 512.00 MiB failed: out of memory\n"
     po = parse_llama_stderr_metrics(oom_err)
@@ -621,8 +853,8 @@ def run_self_test() -> None:
         "models": [
             {
                 "label": "26b_moe",
-                "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf",
-                "gguf_gib": 6.6797,
+                "gguf_file": "Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf",
+                "gguf_gib": 6.4435,
                 "tied_word_embeddings": True,
                 "multimodal_leak_count": 0,
                 "chat_template_matches_upstream": True,
@@ -632,23 +864,32 @@ def run_self_test() -> None:
                         "ctx_size": 8192,
                         "kv_type": "q8_0",
                         "peak_vram_mib": 7550.0,
+                        "peak_process_vram_mib": 7000.0,
                         "fits_vram_cap": True,
                         "offload_zero": True,
                         "cuda_model_mib": 6840.25,
                         "cuda_kv_mib": 138.0,
                         "cuda_compute_mib": 400.0,
+                        "flash_attn_reported": "1",
                         "eval_tok_s": 110.5,
                         "oom_detected": False,
                     }
                 ],
-                "llama_bench": {"q8_0": {"pp512_tok_s": 2200.0, "tg128_tok_s": 110.0}},
+                "llama_bench": {
+                    "q8_0": {
+                        "pp512_tok_s": 2200.0,
+                        "tg128_tok_s": 110.0,
+                        "pp512_ub512_tok_s": "oom_or_failed",
+                        "tg128_ub512_tok_s": "oom_or_failed",
+                    }
+                },
                 "sampling_closure": {},
                 "practical_samples": [],
             }
         ],
     }
     md = format_silicon_markdown(fake_report)
-    assert "RTX 4060 Laptop GPU" in md and "7550.0" in md
+    assert "RTX 4060 Laptop GPU" in md and "7550.0" in md and "7000.0" in md and "Flash-Attn" in md
 
     print(json.dumps({"self_test": "PASSED", "configs_verified": len(cfgs), "stderr_parser_verified": True}, indent=2))
 
