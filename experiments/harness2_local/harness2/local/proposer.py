@@ -36,6 +36,20 @@ _DELETE_TAG_RX = re.compile(r'<delete\s+path=["\']([^"\']+)["\']\s*/>')
 _CHOICE_RX = re.compile(r"```choice\s*([^\n`]+)\s*```", re.DOTALL)
 
 
+def _normalize_editor_path(raw_path: str) -> str:
+    """Normalize an Editor path, stripping an optional leading `harness/` prefix.
+
+    Path-traversal segments (`..`) and absolute paths are passed through untouched
+    so `harness_tree.normalize_rel` / `is_allowed` always reject them loudly.
+    """
+    cleaned = str(raw_path or "").strip().replace("\\", "/")
+    if cleaned.startswith("./"):
+        cleaned = cleaned[2:]
+    if cleaned.startswith("harness/"):
+        cleaned = cleaned[len("harness/") :]
+    return cleaned
+
+
 def apply_harness_edits(
     workspace: Path,
     reply_text: str,
@@ -44,17 +58,23 @@ def apply_harness_edits(
 ) -> list[str]:
     """
     Parse `<file path="...">...</file>` and `<delete path="..."/>` edits from an Editor LLM
-    and apply them safely inside `workspace` (rejecting path escapes and off-surface paths).
+    and apply them safely inside `workspace` (rejecting path escapes, stripping optional
+    leading `harness/` prefixes, and gracefully skipping harmless off-surface filenames).
     """
     applied: list[str] = []
     ws_res = workspace.resolve()
 
     for raw_path in _DELETE_TAG_RX.findall(reply_text):
-        rel = harness_tree.normalize_rel(raw_path)
-        if not harness_tree.is_allowed(OPENCODE_SURFACE, rel):
+        stripped = _normalize_editor_path(raw_path)
+        if ".." in Path(stripped).parts or stripped.startswith("/"):
             raise ValueError(f"Disallowed harness path for delete: {raw_path!r}")
+        rel = harness_tree.normalize_rel(stripped)
+        if not harness_tree.is_allowed(OPENCODE_SURFACE, rel):
+            print(f"    [editor-skip] ignoring off-surface delete path: {raw_path!r}", flush=True)
+            continue
         if Path(rel).name in reserved_scripts:
-            raise ValueError(f"Cannot delete reserved script: {raw_path!r}")
+            print(f"    [editor-skip] ignoring reserved script delete: {raw_path!r}", flush=True)
+            continue
         target = (ws_res / rel).resolve()
         target.relative_to(ws_res)
         if target.is_file():
@@ -62,11 +82,16 @@ def apply_harness_edits(
             applied.append(f"DELETE {rel}")
 
     for raw_path, body in _FILE_BLOCK_RX.findall(reply_text):
-        rel = harness_tree.normalize_rel(raw_path)
-        if not harness_tree.is_allowed(OPENCODE_SURFACE, rel):
+        stripped = _normalize_editor_path(raw_path)
+        if ".." in Path(stripped).parts or stripped.startswith("/"):
             raise ValueError(f"Disallowed harness path: {raw_path!r}")
+        rel = harness_tree.normalize_rel(stripped)
+        if not harness_tree.is_allowed(OPENCODE_SURFACE, rel):
+            print(f"    [editor-skip] ignoring off-surface path: {raw_path!r}", flush=True)
+            continue
         if Path(rel).name in reserved_scripts:
-            raise ValueError(f"Cannot overwrite reserved script: {raw_path!r}")
+            print(f"    [editor-skip] ignoring reserved script write: {raw_path!r}", flush=True)
+            continue
         target = (ws_res / rel).resolve()
         target.relative_to(ws_res)
         target.parent.mkdir(parents=True, exist_ok=True)
