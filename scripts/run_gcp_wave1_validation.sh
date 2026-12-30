@@ -485,8 +485,8 @@ run_ext() {
     --out-md "results/ext_bench_${label}.md"
 }
 
-# 26B Q4_K_M is 15.64 GiB -> use -np 4 with -c 8192 (2048/slot) on 24GB L4 to avoid OOM
-run_ext "26b_ablit_q4km" "${ABLIT_Q4KM}" 4 8192
+# 26B Q4_K_M is 15.64 GiB -> use -np 2 with -c 8192 (4096/slot) on 24GB L4 to avoid OOM
+run_ext "26b_ablit_q4km" "${ABLIT_Q4KM}" 2 8192
 run_ext "26b_clean_thinkA" "${CLEAN_GGUF}" 4 16384
 run_ext "26b_ablit_thinkA" "${ABLIT_THINKA}" 4 16384
 run_ext "12b_ablit_q4km" "${M12B_Q4KM}" 4 16384
@@ -546,8 +546,10 @@ PYEOF
 
 echo "=== [Phase B5] Consolidate Summary JSON/MD ==="
 python3 - <<'PYEOF'
-import json, re, time
+import json, os, re, time
 from pathlib import Path
+
+wt2_chunks = int(os.environ.get("WT2_CHUNKS", "48"))
 
 def parse_wt2(path_str):
     p = Path(path_str)
@@ -593,8 +595,9 @@ if tsv.exists():
             })
 
 separation = {
-    "stock_bf16_120c": parse_wt2("results/wt2_stock_clean_bf16.log"),
-    "ablit_bf16_120c": parse_wt2("results/wt2_ablit_bf16.log"),
+    "wt2_chunks": wt2_chunks,
+    f"stock_bf16_{wt2_chunks}c": parse_wt2("results/wt2_stock_clean_bf16.log"),
+    f"ablit_bf16_{wt2_chunks}c": parse_wt2("results/wt2_ablit_bf16.log"),
     "stock_vs_ablit_bf16": parse_wt2("results/wt2_kld_stock_vs_ablit_bf16.log"),
     "ablit_26b_q4km_full": parse_wt2("results/wt2_full_ablit_26b_q4km.log"),
     "ablit_26b_q4km_vs_stock": parse_wt2("results/wt2_kld_stock_vs_ablit_26b_q4km.log"),
@@ -614,6 +617,8 @@ for lbl in ("26b_ablit_q4km", "26b_clean_thinkA", "26b_ablit_thinkA", "12b_ablit
 
 summary = {
     "timestamp_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    "wt2_chunks": wt2_chunks,
+    "clean_thinkA_note": "Refusal gate N/A on clean official-alignment model; structural/VRAM/tool-call/KLD gates apply.",
     "winner_encoder": Path("results/clean_winner_encoder.txt").read_text().strip() if Path("results/clean_winner_encoder.txt").exists() else None,
     "four_way_q2_0_encoders": four_way,
     "wt2_separation": separation,

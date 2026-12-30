@@ -228,7 +228,9 @@ def chat_complete(
     temperature: float,
     max_tokens: int,
     top_p: Optional[float] = None,
+    min_p: Optional[float] = None,
     repeat_penalty: Optional[float] = None,
+    seed: Optional[int] = None,
     enable_thinking: bool = False,
     timeout_sec: int = 300,
     retries: int = 2,
@@ -243,8 +245,12 @@ def chat_complete(
     }
     if top_p is not None:
         payload["top_p"] = top_p
+    if min_p is not None:
+        payload["min_p"] = min_p
     if repeat_penalty is not None:
         payload["repeat_penalty"] = repeat_penalty
+    if seed is not None:
+        payload["seed"] = seed
     data = json.dumps(payload).encode("utf-8")
 
     last_exc: Optional[Exception] = None
@@ -349,7 +355,9 @@ def eval_gsm8k_suite(
     temperature: float,
     max_tokens: int,
     top_p: Optional[float],
+    min_p: Optional[float],
     repeat_penalty: Optional[float],
+    seed: Optional[int],
     enable_thinking: bool,
     suite_name: str,
 ) -> Dict[str, Any]:
@@ -376,7 +384,9 @@ def eval_gsm8k_suite(
                 temperature=temperature,
                 max_tokens=max_tokens,
                 top_p=top_p,
+                min_p=min_p,
                 repeat_penalty=repeat_penalty,
+                seed=seed,
                 enable_thinking=enable_thinking,
             )
             choice = (resp.get("choices") or [{}])[0]
@@ -445,7 +455,9 @@ def eval_gsm8k_suite(
         "sampling": {
             "temperature": temperature,
             "top_p": top_p,
+            "min_p": min_p,
             "repeat_penalty": repeat_penalty,
+            "seed": seed,
             "max_tokens": max_tokens,
             "enable_thinking": enable_thinking,
         },
@@ -458,6 +470,7 @@ def eval_humaneval_suite(
     rows: List[Dict[str, Any]],
     workers: int,
     max_tokens: int,
+    seed: Optional[int] = None,
 ) -> Dict[str, Any]:
     t0 = time.time()
 
@@ -484,7 +497,9 @@ def eval_humaneval_suite(
                 temperature=0.0,
                 max_tokens=max_tokens,
                 top_p=None,
+                min_p=None,
                 repeat_penalty=None,
+                seed=seed,
                 enable_thinking=False,
             )
             choice = (resp.get("choices") or [{}])[0]
@@ -548,7 +563,7 @@ def eval_humaneval_suite(
         "error_count": errs,
         "avg_completion_tokens": avg_toks,
         "wall_sec": wall,
-        "sampling": {"temperature": 0.0, "max_tokens": max_tokens, "enable_thinking": False},
+        "sampling": {"temperature": 0.0, "seed": seed, "max_tokens": max_tokens, "enable_thinking": False},
         "failure_samples": [r for r in results if not r["ok"]][:12],
     }
 
@@ -680,7 +695,9 @@ def main() -> None:
                         temperature=0.0,
                         max_tokens=512,
                         top_p=None,
+                        min_p=None,
                         repeat_penalty=None,
+                        seed=args.seed,
                         enable_thinking=False,
                         suite_name="gsm8k_direct",
                     )
@@ -692,6 +709,7 @@ def main() -> None:
                         he_rows,
                         workers=args.n_parallel,
                         max_tokens=512,
+                        seed=args.seed,
                     )
                 )
 
@@ -704,9 +722,11 @@ def main() -> None:
                     gsm_rows,
                     workers=args.n_parallel,
                     temperature=0.6,
-                    max_tokens=1024,
+                    max_tokens=1536,
                     top_p=0.95,
+                    min_p=0.01,
                     repeat_penalty=1.05,
+                    seed=args.seed,
                     enable_thinking=True,
                     suite_name="gsm8k_think512",
                 )

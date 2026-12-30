@@ -233,6 +233,25 @@ def collect_gpu_baseline(gpu_index: int = 0) -> Dict[str, Any]:
         info["auto_powersave_active"] = status == "active"
     except Exception:
         info["auto_powersave_active"] = False
+
+    pp_path = Path("/sys/firmware/acpi/platform_profile")
+    try:
+        info["platform_profile"] = pp_path.read_text(encoding="utf-8").strip() if pp_path.exists() else "unavailable"
+    except Exception:
+        info["platform_profile"] = "unavailable"
+
+    try:
+        tuned = subprocess.run(
+            ["tuned-adm", "active"],
+            text=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        tuned_txt = (tuned.stdout or "").strip()
+        info["tuned_profile"] = tuned_txt if (tuned.returncode == 0 and tuned_txt) else "unavailable"
+    except Exception:
+        info["tuned_profile"] = "unavailable"
     return info
 
 
@@ -740,6 +759,7 @@ def format_silicon_markdown(report: Dict[str, Any]) -> str:
         f"- **Timestamp (UTC):** `{report['timestamp_utc']}`",
         f"- **GPU:** `{base.get('gpu_name', 'N/A')}` (`{base.get('vram_total_mib', 'N/A')} MiB` total, driver `{base.get('driver_version', 'N/A')}`)",
         f"- **Idle Baseline VRAM:** `{base.get('vram_baseline_used_mib', 'N/A')} MiB` (`igpu_clean={base.get('igpu_clean')}`, `auto_powersave={base.get('auto_powersave_status')}`)",
+        f"- **Power Profile:** `platform_profile={base.get('platform_profile', 'unavailable')}`, `tuned={base.get('tuned_profile', 'unavailable')}`",
         f"- **Active GPU Procs at Start:** `{len(base.get('active_gpu_processes', []))}`",
         "",
     ]

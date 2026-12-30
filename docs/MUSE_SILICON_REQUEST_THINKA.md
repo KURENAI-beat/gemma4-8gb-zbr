@@ -17,6 +17,13 @@ Wave 1 公開前に外部レビューで指摘された最重要ギャップ（*
   - `ollama ps` の GPU% と、`default_8k` / `nb64_8k` / `nb64_16k` および HTTP `/api/chat` `"think": false` 動作確認
 
 ### 手順
+0. **電源プロファイルを `performance` に固定・確認（重要: 再起動後に `quiet / powersave` へ戻っているのを防止）:**
+   ```bash
+   sudo tuned-adm profile throughput-performance-bazzite
+   cat /sys/firmware/acpi/platform_profile
+   tuned-adm active
+   ```
+   （※ `platform_profile` が `performance` であることを確認してから計測へ進んでください）
 1. リポジトリ更新:
    ```bash
    git pull origin main
@@ -38,8 +45,11 @@ Wave 1 公開前に外部レビューで指摘された最重要ギャップ（*
    ```
    - 追加で確認できると嬉しい点: `26B ThinkA-6600M` で `Thinking ON`（`--reasoning-budget 512` または `<|think|>` `-n 2048`）の 1〜2 問目視確認（出力が正常で壊れていないこと）。
    - **LM Studio が入っている場合:** `ThinkA-6600M` を読み込んだ際、GUI 上に `ubatch` / `batch` / `KV cache quant`（`Q8_0` / `Q4_0`）の設定欄があるか、デフォルトで `CPU offload = 0` になるかを 2〜3 行でメモしてください。
-4. **15 秒デモ動画の撮影（任意だが超有効）:**
-   - `nvidia-smi` を横に並べて `ThinkA-6600M` の爆速生成（`~95–105 tok/s`）を 15 秒録画（`12B-QAT` 16K 安定動作や標準 `Q4_K_M` OOM と対比できればベスト）。
+4. **15 秒デモ動画の撮影（任意だが超有効・以下 4 点を満たすと撮り直し不要）:**
+   - ① ウォーム起動済みの `llama-server` を使い、開始 **0.3 秒目** から生成ストリーミングが始まるようにする
+   - ② `performance` プロファイル固定で **~95–105 tok/s** の実速度が画面に映るようにする
+   - ③ 冒頭の `</thought>` 漏れ等のタグ崩れを除去（クリーンな可視回答で開始）
+   - ④ 300〜400 トークン程度の出力にして、`nvidia-smi` と並べて **3.5〜4.5 秒** 連続ストリーミングする様子を収める
 5. **結果の push:**
    - `results/rtx4060_thinka_silicon.json` と `results/rtx4060_thinka_silicon.md` を `main` へ commit & push してください（LM Studio メモがあれば `.md` 末尾に追記）。
 
