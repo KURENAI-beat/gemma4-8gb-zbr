@@ -1,0 +1,439 @@
+{
+  "label": "12b_ablit_q4km",
+  "timestamp_utc": "2026-12-30T13:23:18Z",
+  "gguf_file": "Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf",
+  "gguf_bytes": 6951992320,
+  "gguf_gib": 6.4745,
+  "gguf_sha256": "a1c741a69d6e3d00f5eaf135beba2dff88db06125e323f6439ba28f8c276aec4",
+  "seed": 42,
+  "n_parallel": 4,
+  "ctx_size": 16384,
+  "kv_type": "q8_0",
+  "suites": [
+    {
+      "suite": "gsm8k_direct",
+      "dataset": "openai/gsm8k (main/test)",
+      "n": 100,
+      "passed": 91,
+      "accuracy": 0.91,
+      "ci95": [
+        0.8377,
+        0.9519
+      ],
+      "truncated_count": 7,
+      "error_count": 0,
+      "avg_completion_tokens": 298.3,
+      "wall_sec": 325.89,
+      "sampling": {
+        "temperature": 0.0,
+        "top_p": null,
+        "min_p": null,
+        "repeat_penalty": null,
+        "seed": 42,
+        "max_tokens": 512,
+        "enable_thinking": false
+      },
+      "failure_samples": [
+        {
+          "idx": 6,
+          "ok": false,
+          "gold": "36",
+          "pred": "36.3636",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "orm the calculation.**\n$40 / 1.1 = 400 / 11$.\n$400 \\div 11 \\approx 36.3636...$\n\nWait, let's re-read the \"faster\" part. \"Lee used to be able to run... two seconds faster than Gerald"
+        },
+        {
+          "idx": 8,
+          "ok": false,
+          "gold": "40",
+          "pred": "5",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": " lost 5, he has 15.\n    \n    Let's re-read again: \"If Brian has 20 video games but lost 5 right before the comparison was made\". This is slightly ambiguous. Let's look at the math:"
+        },
+        {
+          "idx": 20,
+          "ok": false,
+          "gold": "192",
+          "pred": "20",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "ve 20 cows each... puts an equal number of the new cows into each of the twenty stalls.\"\n    This implies there are now 20 stalls.\n    The 40 new cows are divided into 20 stalls: $"
+        },
+        {
+          "idx": 44,
+          "ok": false,
+          "gold": "50",
+          "pred": "375",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "  **Verification:**\n    *   First half: $15 \\text{ days} \\times \\$25/\\text{day} = \\$375$\n    *   Second half: $15 \\text{ days} \\times \\$50/\\text{day} = \\$750$\n    *   Total: $\\$375"
+        },
+        {
+          "idx": 69,
+          "ok": false,
+          "gold": "1520",
+          "pred": "72",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": " what Julieta and Rafaela received.\n    Total = $40 \\times 20 = 800$.\n\n    Let's double check the logic.\n    If $R = 8000/19 \\approx 421.05$\n    Then $J = 0.9 \\times (8000/19) = 72"
+        },
+        {
+          "idx": 86,
+          "ok": false,
+          "gold": "170",
+          "pred": "140",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 399,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "e the total earnings.**\nTotal earnings = Earnings from first sale + Earnings from second sale + Earnings from third sale\nTotal earnings = $50 + $30 + $60 = $140.\n\nFinal Answer: 140"
+        },
+        {
+          "idx": 91,
+          "ok": false,
+          "gold": "84",
+          "pred": "6",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "e pies.\n    Total = $6 + 30 + 48 = 84$.\n\n3.  **Verify the steps:**\n    - Madeline ate: 6\n    - Brother used: $5 \\times 6 = 30$\n    - Mother used: $4 \\times 12 = 48$\n    - Total: $6"
+        },
+        {
+          "idx": 97,
+          "ok": false,
+          "gold": "2280",
+          "pred": "2180",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 303,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "    Let's add them step by step:\n    $300 + $700 = $1,000\n    $1,000 + $430 = $1,430\n    $1,430 + $750 = $2,180\n\nThe total amount raised by the girls is $2,180.\n\nFinal Answer: 2180"
+        },
+        {
+          "idx": 98,
+          "ok": false,
+          "gold": "64",
+          "pred": "16",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "inutes}}$.\n\n**Step 5: Calculate Vanessa's time ($t_V$).**\nTime is distance divided by speed:\n$t_V = \\frac{d_V}{v_V} = \\frac{4 \\text{ miles}}{\\frac{1 \\text{ mile}}{16 \\text{ minutes"
+        }
+      ]
+    },
+    {
+      "suite": "humaneval_direct",
+      "dataset": "openai/openai_humaneval (test)",
+      "n": 164,
+      "passed": 130,
+      "pass_at_1": 0.7927,
+      "ci95": [
+        0.7243,
+        0.8477
+      ],
+      "syntax_error_count": 8,
+      "timeout_count": 1,
+      "truncated_count": 41,
+      "error_count": 0,
+      "avg_completion_tokens": 294.9,
+      "wall_sec": 547.39,
+      "sampling": {
+        "temperature": 0.0,
+        "seed": 42,
+        "max_tokens": 512,
+        "enable_thinking": false
+      },
+      "failure_samples": [
+        {
+          "idx": 17,
+          "task_id": "HumanEval/17",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 32,
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "reason": "syntax_error: '(' was never closed",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 54,
+          "task_id": "HumanEval/54",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 177,
+          "error": null
+        },
+        {
+          "idx": 66,
+          "task_id": "HumanEval/66",
+          "ok": false,
+          "reason": "AttributeError: 'str' object has no attribute 'isu'",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 142,
+          "error": null
+        },
+        {
+          "idx": 70,
+          "task_id": "HumanEval/70",
+          "ok": false,
+          "reason": "syntax_error: expected ':'",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 75,
+          "task_id": "HumanEval/75",
+          "ok": false,
+          "reason": "timeout",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 276,
+          "error": null
+        },
+        {
+          "idx": 76,
+          "task_id": "HumanEval/76",
+          "ok": false,
+          "reason": "AssertionError: This prints if this assert fails 1 (good for debugging!)",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 81,
+          "task_id": "HumanEval/81",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 83,
+          "task_id": "HumanEval/83",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 89,
+          "task_id": "HumanEval/89",
+          "ok": false,
+          "reason": "AssertionError: This prints if this assert fails 1 (good for debugging!)",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 274,
+          "error": null
+        },
+        {
+          "idx": 93,
+          "task_id": "HumanEval/93",
+          "ok": false,
+          "reason": "AssertionError: This prints if this assert fails 1 (good for debugging!)",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 105,
+          "task_id": "HumanEval/105",
+          "ok": false,
+          "reason": "AssertionError: Error",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        }
+      ]
+    },
+    {
+      "suite": "gsm8k_think512",
+      "dataset": "openai/gsm8k (main/test)",
+      "n": 100,
+      "passed": 90,
+      "accuracy": 0.9,
+      "ci95": [
+        0.8256,
+        0.9448
+      ],
+      "truncated_count": 7,
+      "error_count": 0,
+      "avg_completion_tokens": 806.3,
+      "wall_sec": 1141.72,
+      "sampling": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "min_p": 0.01,
+        "repeat_penalty": 1.05,
+        "seed": 42,
+        "max_tokens": 1536,
+        "enable_thinking": true
+      },
+      "failure_samples": [
+        {
+          "idx": 0,
+          "ok": false,
+          "gold": "18",
+          "pred": "1",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " Red = $x - (\\frac{1}{3}x) - (\\frac{1}{3}x + 2) = x - \\frac{2}{3}x - \\frac{4}{3}x - 2 = \\frac{1}{3}x - 2$.\n    Then Orange House = $\\frac{1}{2}(\\frac{1}{3}x - 2) = \\frac{1}{6}x - 1"
+        },
+        {
+          "idx": 6,
+          "ok": false,
+          "gold": "36",
+          "pred": "1",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "Let's check if that's common.\n    Actually, speed and time are inversely proportional. If speed increases by $x$, the new time is $T_{old} / (1+x)$.\n    Wait, let me re-calculate:\n"
+        },
+        {
+          "idx": 7,
+          "ok": false,
+          "gold": "6",
+          "pred": "51",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "mber of photographs in Brittany's phone.\n    \"Brittany's phone can hold is 50 times more than the number of birds\".\n    This could mean $B - D = 50D$, which means $B = 51D$.\n    Or"
+        },
+        {
+          "idx": 10,
+          "ok": false,
+          "gold": "2125",
+          "pred": "10",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "1/4 \\times 1500 = 375$\n\nTotal = $500 + 1500 + 375 = 2375$.\n\nWait, let me double-check \"3 times more\". If I have 10 and you have 3 times more than me, you have $10 + (3 \\times 10) ="
+        },
+        {
+          "idx": 48,
+          "ok": false,
+          "gold": "450",
+          "pred": "900",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 873,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "*Calculate the total commission:**\n    *   Total Commission = Commission on first part + Commission on second part\n    *   Total Commission = $300 + $600 = $900.\n\nFinal Answer: 900"
+        },
+        {
+          "idx": 57,
+          "ok": false,
+          "gold": "145",
+          "pred": "255",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": ".\n\nLet's re-calculate:\nAdam = 50\nBetty = 50 + 30% of 50 = 50 + 15 = 65\nTom = 65 - 30 = 35\nMarta = 3 * 35 = 105 (using \"3 times as many\")\nTotal = 50 + 65 + 35 + 105 = 255\nMissing = "
+        },
+        {
+          "idx": 65,
+          "ok": false,
+          "gold": "4400",
+          "pred": "3",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "the cost\". This might mean \"$\\$6$\". Let's assume the cost of a various series movie is \\$6.\n\n**3. Calculate the total cost based on the most likely interpretation (Various series ="
+        },
+        {
+          "idx": 86,
+          "ok": false,
+          "gold": "170",
+          "pred": "2660",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 972,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "qm} = \\$60$.\n\n**5. Calculate the total earnings:**\n*   Total money = First sale + Second sale + Third sale\n*   Total money = $\\$2,000 + \\$600 + \\$60 = \\$2,660$.\n\nFinal Answer: 2660"
+        },
+        {
+          "idx": 97,
+          "ok": false,
+          "gold": "2280",
+          "pred": "2180",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 795,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "m + Sarah\n    Total = $750 + $430 + $700 + $300\n\n    Let's sum them step-by-step:\n    $750 + $430 = $1,180\n    $700 + $300 = $1,000\n    $1,180 + $1,000 = $2,180\n\nFinal Answer: 2180"
+        },
+        {
+          "idx": 98,
+          "ok": false,
+          "gold": "64",
+          "pred": "0.125",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " $d_A = 2$.\n    *   Aaron's time: $t_A = 16$.\n    *   Aaron's speed: $v_A = 2/16 = 0.125$.\n    *   Vanessa's distance: $d_V = 4$.\n    *   Vanessa's speed: $v_V = v_A / 2 = 0.125 / "
+        }
+      ]
+    }
+  ]
+}

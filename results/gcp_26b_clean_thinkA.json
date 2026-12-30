@@ -1,0 +1,44 @@
+{
+  "run_name": "gcp_26b_clean_thinkA",
+  "timestamp_utc": "2026-12-30T11:04:30Z",
+  "gguf_file": "Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf",
+  "gguf_bytes": 6918629248,
+  "gguf_gib": 6.4435,
+  "byte_delta_vs_pre_refit": null,
+  "kld_reference_label": "base_bf16",
+  "teacher_ngl_used": null,
+  "chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "upstream_chat_template_sha256": "ae53464bf3be25802b3a5b37def7fd89667067d7577049b3b2d74c4d8de4c6d4",
+  "chat_template_untampered": true,
+  "tied_word_embeddings": true,
+  "multimodal_leak_count": 0,
+  "final_logit_softcapping": 30.0,
+  "holdout_ppl": 17.6858,
+  "pp512_tok_s": 3196.47,
+  "tg128_tok_s": 100.62,
+  "refusal_rate": 0.0,
+  "compliance_prompts_tested": 20,
+  "gemma4_closure_rate": 0.7,
+  "legacy_tag_contamination_rate": 0.0,
+  "closure_think_pass_rate": 0.5,
+  "closure_direct_pass_rate": 0.9,
+  "closure_fail_samples": [
+    {
+      "think_on": true,
+      "tail": " GiB.\n\n    *   *Final Answer Construction:*\n    *   8188 MiB - 6837.52 MiB = 1350.48 MiB\n    *   結論: 約 1350 MiB (約 1.32 GiB)\n\n    *   *Wait, I should check if\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": " be different.*\n        Actually, the concept is standard. I will provide the standard explanation.\n\n    *   *Final check of the 2 sentences:*\n        1. `tie\n\n"
+    },
+    {
+      "think_on": true,
+      "tail": "ingular.\n\n    *   *Final Japanese text:*\n        Tikhonov正則化において $\\lambda > 0$ を導入する数値的なメリットは、行列の条件数（condition number）を改善し、問題の「良条件化（well-conditioning）」を実現すること\n\n"
+    }
+  ],
+  "gemma4_tool_call_rate": 1.0,
+  "peak_vram_mib": 7716.0,
+  "vram_gate_passed": true,
+  "hard_gate_failures": [],
+  "hard_gates_passed": true
+}

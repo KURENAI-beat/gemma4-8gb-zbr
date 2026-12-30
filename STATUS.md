@@ -1,12 +1,30 @@
 # STATUS.md — Live Multi-Agent Progress Board
 
-Last Updated: `2026-12-30` (by Antigravity Architect Agent)
+Last Updated: `2026-12-30` (Track A + Track B + Track C Validation Complete — Ready for Final Wave 1 Publish GO)
 
 ---
 
-## Current Phase: **Wave 1 BREAKTHROUGH COMPLETE — `26B ThinkA-6600M` (`6.4435 GiB`, ALL Hard Gates PASS, `Thinking ON 10/10 & 6/6`!) + `12B-QAT` (`6.47 GiB`, RTX 4060 `16K q8_0` PASS)**
+## Current Phase: **Wave 1 PRE-LAUNCH VALIDATION 100% COMPLETE — Ready for Final Publish GO (`2026-12-31 23:00 JST` or `2027-01-04 Mon 23:00 JST`); Wave 2 `harness2-local` ON HOLD**
 
-> **Decision Brief (`2026-12-30`):** [`docs/LAUNCH_DECISION_BRIEF_2026-12-30.md`](docs/LAUNCH_DECISION_BRIEF_2026-12-30.md)
+> **Validation Summary (`2026-12-30`):** [`results/wave1_validation_summary.md`](results/wave1_validation_summary.md) | **Real-Silicon RTX 4060:** [`results/rtx4060_thinka_6600m_perf.md`](results/rtx4060_thinka_6600m_perf.md) | **Upstream `#34834`/`#33935` Report:** [`docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`](docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md)
+
+### Latest Completed Milestones (`2026-12-30` Track A / B / C & Wave 2 Pilot)
+- [x] **Track A — Real-Silicon RTX 4060 Laptop (`8,188 MiB`, Dell G15 / Bazzite Linux) Verified on Unmodified Stock `llama.cpp b13559` & Ollama (`f3b0b3f`, `5f1a3e7`):**
+  - `ThinkA-6600M-Q2_0` (`6.4435 GiB`, `SHA256=90b9fb84...`): `16K q8_0` peak **`7,549–7,589 MiB` GPU-wide (`Offload=0`, `-ub 64`)**; performance-profile **`tg128 = 94.05 ± 1.21 tok/s`**, **`pp512 = 1,120.21 ± 72.14 tok/s`**; end-to-end streaming `365 tok` in `4.16 s` (`~88 tok/s`, TTFT `0.05 s`); Ollama `num_ctx 16384` peak **`6,853 MiB` PASS**; native `<|tool_call>` syntax **`8/8`** on-device.
+- [x] **Track B — GCP L4 Full Pre-Launch Validation Suite COMPLETE (`results/wave1_validation_summary.{json,md}`):**
+  - **Phase B1 (`results/cuda_q2_0_backend_tests.txt`):** `@saim-x/#34834` (`b6a1e05b`) & `ours` both passed `test-quantize-fns` and `test-backend-ops` **`CUDA0 85/85 OK`** + **`CPU 85/85 OK`**.
+  - **Phase B2 (`results/q2_0_4way_wt2_runs.tsv`):** 4-way single-command `Q2_0` comparison on non-abliterated Clean `Gemma-4-26B-A4B` (`6.4435 GiB`, pure clean `clean_26b_moe.imatrix`, `SHA256=b53a571c...`): `PR #33935` (`563s`, WT2 PPL `1,312.96`, KLD `1.1386`, Top-1 `50.52%`) > `@saim-x/#34834` (`610s`, `1,358.82`, `1.1490`, `50.38%`) > `ours` (`927s`, `1,411.41`, `1.1529`, `50.17%`) >> `master` (`511s`, `1,832.52`, `1.8416`, `39.86%`). Decided **NOT** to open duplicate PR; post supporting report to Issue `#34834` / PR `#33935`.
+  - **Phase B3 (3-Way `wikitext-2-raw` Separation):** `Stock BF16 -> Ablit BF16` Mean KLD **`0.1114`** (`Top-1 83.02%`) vs `26B Ablit ThinkA` `1.1527` (`Clean ThinkA` `1.1490`) — Stage 1 drift is ~1/10th of 2-bit quant.
+  - **Phase B4 (`GSM8K N=100` & `HumanEval FULL N=164`, `seed=42`, 95% Wilson CI):**
+    - `26B Ablit Q4_K_M` (`15.64 GiB` ref): `GSM8K 92.0% / 92.0%`, `HumanEval 89.6%`
+    - **`12B-QAT Ablit Q4_K_M` (`6.47 GiB` Hero):** `GSM8K 91.0% / 90.0%`, `HumanEval 79.3%`
+    - **`26B Ablit ThinkA-6600M` (`6.44 GiB` Hero):** `GSM8K 87.0% / 89.0%`, `HumanEval 74.4%`
+    - **`26B Clean ThinkA-6600M` (`6.44 GiB` Clean):** `GSM8K 86.0% / 85.0%`, `HumanEval 73.2%`
+- [x] **Track C — Documentation & Upstream Report Updated:** `README.md`, `docs/model_cards/HF_README_26B_A4B_8GB.md`, `docs/model_cards/HF_README_12B_QAT_8GB.md`, and `docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md` updated with all Track A/B results, Linux vs Windows 8GB guidance, GPU-wide VRAM definitions, `@saim-x/#34834` & `PR #33935` credits, and honest small-N disclosures.
+- [x] **Wave 2 (`KURENAI-beat/harness2-local`, Private) RTX 4060 `10+40` MBPP Pilot Complete -> ON HOLD (`6a52881`):**
+  - Peak VRAM `7,659 MiB`; `base 24/40 (60%)`, `simple_retry 26/40 (65%, 1.47x tok / 1.06x time)`, `harness2_frozen 28/40 (70%, 2.38x tok / 1.76x time, p=0.2188 vs base / p=0.625 vs simple_retry)`, `harness2_full 26/40 (65%, 2.80x time)`. Does not clear launch bar; keep Private, do NOT unlock `test` (`final_100`).
+- [x] **GCP Cleanup & Cost Safety Verified (`2026-12-30` Track B):** `l4-worker` (`asia-southeast1-b`) and its 250 GB boot disk deleted; `gemma4-8gb-build` verified **`0 VM / 0 Persistent Disk / 0 External IP`**. Welcome Credit remaining: **`¥45,253.36 / ¥47,762.00` (`95%`, valid until `2027-03-28`, total real charge `¥0`)**. Local disposable SSH key deleted.
+- [ ] **Final Wave 1 Publish GO (Pending User Confirmation):** (1) Create 2 Public HF repos + 1 Collection (upload Clean `ThinkA-6600M` built with `PR #33935` + saved `clean_26b_moe.imatrix` + backfill `26B Q6_K/Q8_0`), (2) post validation comment on `ggml-org/llama.cpp#34834` & `#33935`, (3) flip `KURENAI-beat/gemma4-8gb-zbr` Public, (4) rotate HF Write token.
 
 ### Completed Milestones (`[x]`)
 - [x] **Hardware & Base Model Audit:** Locked pure Offload-0 (`<= 7,800 MiB` peak VRAM on 8,188 MiB RTX 4060 Laptop at 16k `q8_0` KV) targeting:

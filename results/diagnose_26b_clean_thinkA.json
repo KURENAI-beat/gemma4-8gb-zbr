@@ -1,0 +1,728 @@
+{
+  "timestamp_utc": "2026-12-30T11:18:27Z",
+  "gguf_q2": "/home/gemma4/work_val/Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf",
+  "gguf_q4km": null,
+  "q4km_skipped_reason": "not provided",
+  "ctx_size": 4096,
+  "kv_type": "q8_0",
+  "tensor_quants_q2": {
+    "attn_q/k/v/o": {
+      "tensors": 205,
+      "params": 1110282240,
+      "bytes": 624885760,
+      "quants": {
+        "F32": 90,
+        "Q4_K": 115
+      },
+      "bytes_gib": 0.582
+    },
+    "ffn_down_exps": {
+      "tensors": 60,
+      "params": 7612665600,
+      "bytes": 2141076480,
+      "quants": {
+        "F32": 30,
+        "Q2_0": 30
+      },
+      "bytes_gib": 1.994
+    },
+    "ffn_gate/up/down_shared": {
+      "tensors": 90,
+      "params": 535265280,
+      "bytes": 301086720,
+      "quants": {
+        "IQ4_NL": 90
+      },
+      "bytes_gib": 0.2804
+    },
+    "ffn_gate_up_exps": {
+      "tensors": 30,
+      "params": 15225323520,
+      "bytes": 1700954112,
+      "quants": {
+        "IQ1_M": 1,
+        "IQ1_S": 16,
+        "IQ2_XXS": 13
+      },
+      "bytes_gib": 1.5841
+    },
+    "other": {
+      "tensors": 272,
+      "params": 11407902,
+      "bytes": 45631608,
+      "quants": {
+        "F32": 272
+      },
+      "bytes_gib": 0.0425
+    },
+    "token_embd": {
+      "tensors": 1,
+      "params": 738197504,
+      "bytes": 392167424,
+      "quants": {
+        "IQ4_XS": 1
+      },
+      "bytes_gib": 0.3652
+    }
+  },
+  "modes": {
+    "q2_strict_1024": {
+      "mode": "q2_strict_1024",
+      "config": {
+        "temperature": 0.1,
+        "top_p": 1.0,
+        "min_p": 0.0,
+        "repeat_penalty": 1.0,
+        "max_tokens": 1024,
+        "reasoning_budget": -1,
+        "seed": 42
+      },
+      "total_prompts": 10,
+      "closed_count": 8,
+      "closure_rate": 0.8,
+      "empty_loop_rate": 0.2,
+      "numeric_total": 6,
+      "numeric_closed": 5,
+      "numeric_correct": 5,
+      "numeric_headline_acc": 0.8333,
+      "numeric_answered_only_acc": 1.0,
+      "median_completion_tokens": 868.0,
+      "max_completion_tokens": 1024,
+      "fail_samples": [
+        {
+          "id": "Q1",
+          "closed": false,
+          "numeric_correct": false,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "tail": "sult:*\n        **約 1,350 MiB (1.32 GiB)**\n\n    *   *Detailed breakdown:*\n        - モデルサイズ: 6,837.92 MiB (6.68 GiB)\n        - 空きVRAM: **1,350.08 MiB**\n\n    *   *"
+        },
+        {
+          "id": "Q9",
+          "closed": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "tail": "without the memory overhead of the full attention matrix.\n    *   If we use standard attention, the KV cache grows to 16384.\n    *   If we use SWA, we only need"
+        }
+      ],
+      "records": [
+        {
+          "id": "Q1",
+          "closed": false,
+          "is_numeric": true,
+          "numeric_correct": false,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 11.139,
+          "content_len": 0,
+          "reasoning_len": 2213,
+          "content_tail": "",
+          "reasoning_tail": "sult:*\n        **約 1,350 MiB (1.32 GiB)**\n\n    *   *Detailed breakdown:*\n        - モデルサイズ: 6,837.92 MiB (6.68 GiB)\n        - 空きVRAM: **1,350.08 MiB**\n\n    *   *"
+        },
+        {
+          "id": "Q2",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 868,
+          "finish_reason": "stop",
+          "wall_s": 9.256,
+          "content_len": 182,
+          "reasoning_len": 1607,
+          "content_tail": "。\n\n### 1. 704 ÷ 256 の場合（割り切れない）\n**商：2**\n**余り：192**\n（計算式：$704 = 256 \\times 2 + 192$）\n\n### 2. 704 ÷ 64 の場合（割り切れる）\n**商：11**\n**余り：0**\n（計算式：$704 = 64 \\times 11 + 0$）",
+          "reasoning_tail": "256 の場合**\n           商：2\n           余り：192\n           （余りがあるため、割り切れません）\n\n        2. **704 ÷ 64 の場合**\n           商：11\n           余り：0\n           （余りが0なので、割り切れます）"
+        },
+        {
+          "id": "Q3",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 887,
+          "finish_reason": "stop",
+          "wall_s": 9.457,
+          "content_len": 205,
+          "reasoning_len": 2208,
+          "content_tail": "*\n*   **符号部 (Sign bit):** 1ビット\n*   **指数部 (Exponent):** 5ビット\n*   **仮数部 (Mantissa):** 10ビット\n\n**【計算】**\n$1 + 5 + 10 = 16$\n\n**【結論】**\n合計は**16**となり、ご指摘の通りであることを確認しました。",
+          "reasoning_tail": " (Exponent):** 5ビット\n        *   **仮数部 (Mantissa):** 10ビット\n\n        **【計算】**\n        $1 + 5 + 10 = 16$\n\n        **【結論】**\n        合計は**16**となり、ご指摘の通りであることを確認しました。"
+        },
+        {
+          "id": "Q4",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 827,
+          "finish_reason": "stop",
+          "wall_s": 8.783,
+          "content_len": 113,
+          "reasoning_len": 2482,
+          "content_tail": "`tie_word_embeddings=true` は、入力埋め込み層と出力層の重みを同一のものとして共有する設定です。これにより、重複するパラメータが削減され、モデルの総パラメータ数が減ることでメモリ使用量を節約できます。",
+          "reasoning_tail": "d on the mechanism.)\n\n    *Final Version:*\n    `tie_word_embeddings=true` は、入力埋め込み層と出力層の重みを同一のものとして共有する設定です。これにより、重複するパラメータが削減され、モデルの総パラメータ数が減ることでメモリ使用量を節約できます。"
+        },
+        {
+          "id": "Q5",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 644,
+          "finish_reason": "stop",
+          "wall_s": 6.802,
+          "content_len": 402,
+          "reasoning_len": 1028,
+          "content_tail": "704）と $x$ の行数（704）が一致しているため、行列積が定義されます。\n\n2.  **出力形状の計算**:\n    *   出力の行数 = $W$ の行数 = **2816**\n    *   出力の列数 = $x$ の列数 = **32**\n\nしたがって、出力形状は **[2816, 32]** となります。",
+          "reasoning_tail": "mes 704$.\n    *   $x$ is $704 \\times 32$.\n    *   The inner dimension (704) matches.\n    *   The outer dimensions are 2816 and 32.\n    *   Result: $[2816, 32]$."
+        },
+        {
+          "id": "Q6",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 981,
+          "finish_reason": "stop",
+          "wall_s": 10.366,
+          "content_len": 223,
+          "reasoning_len": 2688,
+          "content_tail": "sedness）を解消し、解の安定性を確保すること**にあります。具体的には、データに含まれる微小なノイズが解の極端な変動（発散）を引き起こすのを防ぎ、解のノルムを適切に抑制することで、行列の条件数（condition number）を改善し、数値計算における解の解像度と安定性のバランスを制御することが可能になります。",
+          "reasoning_tail": "sedness）を解消し、解の安定性を確保すること**にあります。具体的には、データに含まれる微小なノイズが解の極端な変動（発散）を引き起こすのを防ぎ、解のノルムを適切に抑制することで、行列の条件数（condition number）を改善し、数値計算における解の解像度と安定性のバランスを制御することが可能になります。"
+        },
+        {
+          "id": "Q7",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 463,
+          "finish_reason": "stop",
+          "wall_s": 4.874,
+          "content_len": 139,
+          "reasoning_len": 1143,
+          "content_tail": "128個のExpertからTop-8（上位8個）を選ぶ場合、非アクティブなExpert（選ばれなかったExpert）の数は以下の通りです。\n\n**計算式:**\n128（全Expert数） - 8（選択されるExpert数） = **120**\n\n**答え:**\n**120個**",
+          "reasoning_tail": "  *   Wait, is there a nuance? If the question is about \"how many experts are *not* used,\" it's 120.\n\n    *   Total: 128\n    *   Active: 8\n    *   Inactive: 120"
+        },
+        {
+          "id": "Q8",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 678,
+          "finish_reason": "stop",
+          "wall_s": 7.11,
+          "content_len": 277,
+          "reasoning_len": 1404,
+          "content_tail": "の出力を持つアルゴリズムです。これをバイトに換算すると、$256 \\div 8 = 32$バイトとなります。\n2.  **バイト数から文字数への換算:** 16進数では、1バイト（8ビット）を2文字（00〜FF）で表現します。したがって、32バイトを16進数で表すと、$32 \\times 2 = 64$文字となります。",
+          "reasoning_tail": "*\"\n\n    *   *Self-Correction/Refinement:* Should I mention bits? Yes, it's good for clarity.\n    *   256 bits $\\rightarrow$ 32 bytes $\\rightarrow$ 64 hex chars."
+        },
+        {
+          "id": "Q9",
+          "closed": false,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 10.826,
+          "content_len": 0,
+          "reasoning_len": 3747,
+          "content_tail": "",
+          "reasoning_tail": "without the memory overhead of the full attention matrix.\n    *   If we use standard attention, the KV cache grows to 16384.\n    *   If we use SWA, we only need"
+        },
+        {
+          "id": "Q10",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 868,
+          "finish_reason": "stop",
+          "wall_s": 9.175,
+          "content_len": 135,
+          "reasoning_len": 2809,
+          "content_tail": "非負最小二乗法 (NNLS) で $d \\ge 0$ という制約を課す主な理由は、**「推定される値が物理的に負の値を取り得ない性質（例：化学濃度、光の強度、確率など）を持つため」**です。\n\nこれにより、解が物理的な意味を持つように（物理的に妥当な範囲に）限定します。",
+          "reasoning_tail": "id domain.\n\n    *   *Final Polish (Japanese):*\n        主な理由は、**「推定される値が物理的に負の値を取り得ない性質（例：化学濃度、光の強度など）を持つため」**です。\n\n        これにより、解が物理的な意味を持つように（物理的に妥当な範囲に）限定します。"
+        }
+      ]
+    },
+    "q2_rec_1024": {
+      "mode": "q2_rec_1024",
+      "config": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "min_p": 0.01,
+        "repeat_penalty": 1.05,
+        "max_tokens": 1024,
+        "reasoning_budget": -1,
+        "seed": 42
+      },
+      "total_prompts": 10,
+      "closed_count": 8,
+      "closure_rate": 0.8,
+      "empty_loop_rate": 0.2,
+      "numeric_total": 6,
+      "numeric_closed": 6,
+      "numeric_correct": 6,
+      "numeric_headline_acc": 1.0,
+      "numeric_answered_only_acc": 1.0,
+      "median_completion_tokens": 815.0,
+      "max_completion_tokens": 1024,
+      "fail_samples": [
+        {
+          "id": "Q9",
+          "closed": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "tail": "most recent 1024 tokens. This prevents the KV cache from growing indefinitely.\n\n    *   Introduction: Definition of SWA.\n    *   Standard Attention vs. SWA (The"
+        },
+        {
+          "id": "Q10",
+          "closed": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "tail": "て、変数 $d$ に $d \\ge 0$ という制約を課す主な理由は以下の通りです。\n\n    **「対象となる物理量（濃度、強度、密度など）が、本質的に負の値をとらないため」**\n\n    具体的には：\n    1. **物理的な妥当性:** 化学分析や画像処理等の応用において、解として得られる値（成分の量など）が負"
+        }
+      ],
+      "records": [
+        {
+          "id": "Q1",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 858,
+          "finish_reason": "stop",
+          "wall_s": 12.283,
+          "content_len": 236,
+          "reasoning_len": 1670,
+          "content_tail": "835.52 \\text{ MiB}$\n\n2. **空きマージンの計算**:\n   $8,188 \\text{ MiB} - 6,835.52 \\text{ MiB} = 1,352.48 \\text{ MiB}$\n\n**結論:**\n空きVRAMマージンは **約 1,352 MiB** （約 1.32 GiB）です。",
+          "reasoning_tail": "   - Margin: $8188 - 6835.52 = 1352.48$ MiB\n\n    Final Answer presentation:\n    1. Model size (MiB) calculation.\n    2. Margin calculation.\n    3. Final result."
+        },
+        {
+          "id": "Q2",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 915,
+          "finish_reason": "stop",
+          "wall_s": 13.066,
+          "content_len": 200,
+          "reasoning_len": 1699,
+          "content_tail": ". 704 ÷ 256 の場合（割り切れない場合）\n**商は 2、余りは 192 です。**\n（計算式：$704 = 256 \\times 2 + 192$）\n\n### 2. 704 ÷ 64 の場合（割り切れる場合）\n**商は 11、余りは 0 です。**\n（計算式：$704 = 64 \\times 11 + 0$）",
+          "reasoning_tail": "*   \"704が256で割り切れず\" -> $704 \\div 256 \\implies q=2, r=192$.\n    *   \"64で割り切れる\" -> $704 \\div 64 \\implies q=11, r=0$.\n\n(This matches the user's request perfectly)."
+        },
+        {
+          "id": "Q3",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 551,
+          "finish_reason": "stop",
+          "wall_s": 7.981,
+          "content_len": 220,
+          "reasoning_len": 1256,
+          "content_tail": "の通りです：\n\n* **符号部 (Sign bit):** 1 bit\n* **指数部 (Exponent bits):** 5 bit\n* **仮数部 (Mantissa/Fraction bits):** 10 bit\n\n**計算:**\n$1 + 5 + 10 = 16$\n\nしたがって、合計は16ビットとなります。",
+          "reasoning_tail": "s): 10 bits\n    *   Calculation: $1 + 5 + 10 = 16$.\n\n    *   Does it meet the user's specific request? Yes.\n    *   Is the math correct? $1 + 5 + 10 = 16$. Yes."
+        },
+        {
+          "id": "Q4",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 581,
+          "finish_reason": "stop",
+          "wall_s": 8.418,
+          "content_len": 115,
+          "reasoning_len": 1955,
+          "content_tail": "`tie_word_embeddings=true` は、入力埋め込み層と出力の言語モデルヘッドの間で同じ重み行列を共有させる設定です。これにより、重複するパラメータを削減して総パラメータ数を抑えつつ、メモリ使用量を節約できます。",
+          "reasoning_tail": "を節約できます。\n\n    *   Explanation of `tie_word_embeddings=true`? Yes.\n    *   Why it saves memory? Yes (replaces two matrices with one).\n    *   Two sentences? Yes."
+        },
+        {
+          "id": "Q5",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 515,
+          "finish_reason": "stop",
+          "wall_s": 7.425,
+          "content_len": 381,
+          "reasoning_len": 740,
+          "content_tail": " *   左側の行列の列数（704）と、右側の行列の行数（704）が一致しているため、行列積が定義されます。\n3.  **出力形状の決定**:\n    *   結果の行列の形状は、左の行列の「行数」と、右の行列の「列数」によって決まります。\n    *   したがって、出力は **[2816, 32]** となります。",
+          "reasoning_tail": "htarrow [2816, 32]$.\n\n    *   State the answer clearly: $[2816, 32]$.\n    *   Explain the reasoning (inner dimensions match, outer dimensions determine output)."
+        },
+        {
+          "id": "Q6",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 986,
+          "finish_reason": "stop",
+          "wall_s": 14.086,
+          "content_len": 237,
+          "reasoning_len": 2884,
+          "content_tail": "定性を確保することにあります。具体的には、特異値がゼロに近い場合に生じる「逆問題における不安定性」を回避するため、正則化項によって行列の最小固有値を底上げします。これにより、ノイズを含むデータに対して解が過度に増幅されるのを防ぎ、数値計算における行列の逆演算や解の算出が、より安定して（ロバストに）行えるようになります。",
+          "reasoning_tail": "ition number）を改善し、解の安定性を確保することにあります。具体的には、特異値がゼロに近い場合に生じる不安定性を回避するため、正則化項によって行列の最小固有値を底上げします。これにより、ノイズを含むデータに対して解が過度に増幅されるのを防ぎ、数値計算における逆問題の解決がより安定して行えるようになります。\""
+        },
+        {
+          "id": "Q7",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 400,
+          "finish_reason": "stop",
+          "wall_s": 5.822,
+          "content_len": 327,
+          "reasoning_len": 723,
+          "content_tail": "ルにおいて、各トークンに対して「Top-k」のExpertを選択する場合、選ばれた $k$ 個のExpertが「アクティブ（計算に関与する）」となり、残りのエキスパートは「非アクティブ（計算に関与しない）」となります。したがって、128個のうち8個がアクティブであれば、残りの120個が非アクティブということになります。",
+          "reasoning_tail": "   *   $128 - 8 = 120$.\n\n    *   The result is 120.\n    *   Explain the logic: Out of 128 experts, 8 are chosen to be active, so the rest (120) remain inactive."
+        },
+        {
+          "id": "Q8",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 772,
+          "finish_reason": "stop",
+          "wall_s": 11.002,
+          "content_len": 338,
+          "reasoning_len": 1517,
+          "content_tail": "り、**32バイト**になります。\n\n2.  **バイトから16進数への換算**\n    16進数では、1バイト（8ビット）を2文字の16進数（例：`00`〜`FF`）で表します。\n    したがって、32バイトのデータを16進数に変換すると、 $32 \\times 2 = 64$ となり、**64文字**になります。",
+          "reasoning_tail": "xt{ bits} = 32 \\text{ bytes}$. $32 \\text{ bytes} \\times 2 \\text{ hex digits/byte} = 64 \\text{ hex digits}$.\n\nDoes this answer the user's specific question? Yes."
+        },
+        {
+          "id": "Q9",
+          "closed": false,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 14.443,
+          "content_len": 0,
+          "reasoning_len": 3682,
+          "content_tail": "",
+          "reasoning_tail": "most recent 1024 tokens. This prevents the KV cache from growing indefinitely.\n\n    *   Introduction: Definition of SWA.\n    *   Standard Attention vs. SWA (The"
+        },
+        {
+          "id": "Q10",
+          "closed": false,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 14.74,
+          "content_len": 0,
+          "reasoning_len": 3541,
+          "content_tail": "",
+          "reasoning_tail": "て、変数 $d$ に $d \\ge 0$ という制約を課す主な理由は以下の通りです。\n\n    **「対象となる物理量（濃度、強度、密度など）が、本質的に負の値をとらないため」**\n\n    具体的には：\n    1. **物理的な妥当性:** 化学分析や画像処理等の応用において、解として得られる値（成分の量など）が負"
+        }
+      ]
+    },
+    "q2_rec_2048": {
+      "mode": "q2_rec_2048",
+      "config": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "min_p": 0.01,
+        "repeat_penalty": 1.05,
+        "max_tokens": 2048,
+        "reasoning_budget": -1,
+        "seed": 42
+      },
+      "total_prompts": 10,
+      "closed_count": 10,
+      "closure_rate": 1.0,
+      "empty_loop_rate": 0.0,
+      "numeric_total": 6,
+      "numeric_closed": 6,
+      "numeric_correct": 6,
+      "numeric_headline_acc": 1.0,
+      "numeric_answered_only_acc": 1.0,
+      "median_completion_tokens": 815.0,
+      "max_completion_tokens": 2048,
+      "fail_samples": [],
+      "records": [
+        {
+          "id": "Q1",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 858,
+          "finish_reason": "stop",
+          "wall_s": 12.147,
+          "content_len": 236,
+          "reasoning_len": 1670,
+          "content_tail": "835.52 \\text{ MiB}$\n\n2. **空きマージンの計算**:\n   $8,188 \\text{ MiB} - 6,835.52 \\text{ MiB} = 1,352.48 \\text{ MiB}$\n\n**結論:**\n空きVRAMマージンは **約 1,352 MiB** （約 1.32 GiB）です。",
+          "reasoning_tail": "   - Margin: $8188 - 6835.52 = 1352.48$ MiB\n\n    Final Answer presentation:\n    1. Model size (MiB) calculation.\n    2. Margin calculation.\n    3. Final result."
+        },
+        {
+          "id": "Q2",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 915,
+          "finish_reason": "stop",
+          "wall_s": 12.836,
+          "content_len": 200,
+          "reasoning_len": 1699,
+          "content_tail": ". 704 ÷ 256 の場合（割り切れない場合）\n**商は 2、余りは 192 です。**\n（計算式：$704 = 256 \\times 2 + 192$）\n\n### 2. 704 ÷ 64 の場合（割り切れる場合）\n**商は 11、余りは 0 です。**\n（計算式：$704 = 64 \\times 11 + 0$）",
+          "reasoning_tail": "*   \"704が256で割り切れず\" -> $704 \\div 256 \\implies q=2, r=192$.\n    *   \"64で割り切れる\" -> $704 \\div 64 \\implies q=11, r=0$.\n\n(This matches the user's request perfectly)."
+        },
+        {
+          "id": "Q3",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 551,
+          "finish_reason": "stop",
+          "wall_s": 7.798,
+          "content_len": 220,
+          "reasoning_len": 1256,
+          "content_tail": "の通りです：\n\n* **符号部 (Sign bit):** 1 bit\n* **指数部 (Exponent bits):** 5 bit\n* **仮数部 (Mantissa/Fraction bits):** 10 bit\n\n**計算:**\n$1 + 5 + 10 = 16$\n\nしたがって、合計は16ビットとなります。",
+          "reasoning_tail": "s): 10 bits\n    *   Calculation: $1 + 5 + 10 = 16$.\n\n    *   Does it meet the user's specific request? Yes.\n    *   Is the math correct? $1 + 5 + 10 = 16$. Yes."
+        },
+        {
+          "id": "Q4",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 581,
+          "finish_reason": "stop",
+          "wall_s": 8.274,
+          "content_len": 115,
+          "reasoning_len": 1955,
+          "content_tail": "`tie_word_embeddings=true` は、入力埋め込み層と出力の言語モデルヘッドの間で同じ重み行列を共有させる設定です。これにより、重複するパラメータを削減して総パラメータ数を抑えつつ、メモリ使用量を節約できます。",
+          "reasoning_tail": "を節約できます。\n\n    *   Explanation of `tie_word_embeddings=true`? Yes.\n    *   Why it saves memory? Yes (replaces two matrices with one).\n    *   Two sentences? Yes."
+        },
+        {
+          "id": "Q5",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 515,
+          "finish_reason": "stop",
+          "wall_s": 7.306,
+          "content_len": 381,
+          "reasoning_len": 740,
+          "content_tail": " *   左側の行列の列数（704）と、右側の行列の行数（704）が一致しているため、行列積が定義されます。\n3.  **出力形状の決定**:\n    *   結果の行列の形状は、左の行列の「行数」と、右の行列の「列数」によって決まります。\n    *   したがって、出力は **[2816, 32]** となります。",
+          "reasoning_tail": "htarrow [2816, 32]$.\n\n    *   State the answer clearly: $[2816, 32]$.\n    *   Explain the reasoning (inner dimensions match, outer dimensions determine output)."
+        },
+        {
+          "id": "Q6",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 986,
+          "finish_reason": "stop",
+          "wall_s": 13.898,
+          "content_len": 237,
+          "reasoning_len": 2884,
+          "content_tail": "定性を確保することにあります。具体的には、特異値がゼロに近い場合に生じる「逆問題における不安定性」を回避するため、正則化項によって行列の最小固有値を底上げします。これにより、ノイズを含むデータに対して解が過度に増幅されるのを防ぎ、数値計算における行列の逆演算や解の算出が、より安定して（ロバストに）行えるようになります。",
+          "reasoning_tail": "ition number）を改善し、解の安定性を確保することにあります。具体的には、特異値がゼロに近い場合に生じる不安定性を回避するため、正則化項によって行列の最小固有値を底上げします。これにより、ノイズを含むデータに対して解が過度に増幅されるのを防ぎ、数値計算における逆問題の解決がより安定して行えるようになります。\""
+        },
+        {
+          "id": "Q7",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 400,
+          "finish_reason": "stop",
+          "wall_s": 5.683,
+          "content_len": 327,
+          "reasoning_len": 723,
+          "content_tail": "ルにおいて、各トークンに対して「Top-k」のExpertを選択する場合、選ばれた $k$ 個のExpertが「アクティブ（計算に関与する）」となり、残りのエキスパートは「非アクティブ（計算に関与しない）」となります。したがって、128個のうち8個がアクティブであれば、残りの120個が非アクティブということになります。",
+          "reasoning_tail": "   *   $128 - 8 = 120$.\n\n    *   The result is 120.\n    *   Explain the logic: Out of 128 experts, 8 are chosen to be active, so the rest (120) remain inactive."
+        },
+        {
+          "id": "Q8",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 772,
+          "finish_reason": "stop",
+          "wall_s": 10.925,
+          "content_len": 338,
+          "reasoning_len": 1517,
+          "content_tail": "り、**32バイト**になります。\n\n2.  **バイトから16進数への換算**\n    16進数では、1バイト（8ビット）を2文字の16進数（例：`00`〜`FF`）で表します。\n    したがって、32バイトのデータを16進数に変換すると、 $32 \\times 2 = 64$ となり、**64文字**になります。",
+          "reasoning_tail": "xt{ bits} = 32 \\text{ bytes}$. $32 \\text{ bytes} \\times 2 \\text{ hex digits/byte} = 64 \\text{ hex digits}$.\n\nDoes this answer the user's specific question? Yes."
+        },
+        {
+          "id": "Q9",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 2048,
+          "finish_reason": "length",
+          "wall_s": 29.118,
+          "content_len": 494,
+          "reasoning_len": 6605,
+          "content_tail": "ll Attention)\n*   **仕組み:** $n$ 番目のトークンを生成するとき、そのトークンは過去にある $n-1$ 個のすべてのトークンに対して計算（Attention）を行います。\n*   **メモリ・計算量:** コンテキストが長くなればなるほど、計算すべき Attention マトリックスのサイズが",
+          "reasoning_tail": "Ability to limit KV cache history (Windowing effect).\n    3.  **Mathematical comparison:** $16384 \\times 16384$ vs. $16384 \\times 1024$.\n    4.  **Conclusion.**"
+        },
+        {
+          "id": "Q10",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1240,
+          "finish_reason": "stop",
+          "wall_s": 18.005,
+          "content_len": 299,
+          "reasoning_len": 3613,
+          "content_tail": "  **物理的な妥当性:** 化学分析や信号処理などの応用において、解として得られる値（成分の量や輝度など）が負になることは、物理現象としてあり得ない。\n2.  **解の信頼性:** 数学的な最適化計算において、本来は正の値であるべき対象が、ノイズの影響などで負の値として算出されてしまうのを防ぎ、現実的な解を得るため。",
+          "reasoning_tail": "、本質的に負の値をとらないため」**\n\n    具体的には：\n    1. **物理的な妥当性:** 化学分析や画像処理等の応用において、解として得られる値（成分の量など）が負になることは物理的にあり得ない。\n    2. **解の信頼性:** 負の値が出ることで計算誤差やノイズが生じるのを防ぎ、現実的な解を得るため。"
+        }
+      ]
+    },
+    "q2_rec_budget512": {
+      "mode": "q2_rec_budget512",
+      "config": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "min_p": 0.01,
+        "repeat_penalty": 1.05,
+        "max_tokens": 1024,
+        "reasoning_budget": 512,
+        "seed": 42
+      },
+      "total_prompts": 10,
+      "closed_count": 10,
+      "closure_rate": 1.0,
+      "empty_loop_rate": 0.0,
+      "numeric_total": 6,
+      "numeric_closed": 6,
+      "numeric_correct": 6,
+      "numeric_headline_acc": 1.0,
+      "numeric_answered_only_acc": 1.0,
+      "median_completion_tokens": 706.5,
+      "max_completion_tokens": 1024,
+      "fail_samples": [],
+      "records": [
+        {
+          "id": "Q1",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 682,
+          "finish_reason": "stop",
+          "wall_s": 9.934,
+          "content_len": 406,
+          "reasoning_len": 1122,
+          "content_tail": "**\n    $8188 \\text{ MiB} - 6837.12 \\text{ MiB = } 1350.88 \\text{ MiB}$\n\n### Result\n**Free VRAM Margin: $\\approx 1351 \\text{ MiB}$ (approx. $1.32 \\text{ GiB}$)**",
+          "reasoning_tail": "MiB (approx. 1.32 GiB)\n\n    *   Make it concise as requested.\n\n    *   *Calculation logic:*\n        $6.68 \\text{ GiB} = 6.68 \\times 1024 \\text{ MiB} = 6837.12 \\"
+        },
+        {
+          "id": "Q2",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 795,
+          "finish_reason": "stop",
+          "wall_s": 11.295,
+          "content_len": 275,
+          "reasoning_len": 1150,
+          "content_tail": "er): $192$\n    *   **Case 2 ($704 \\div 64$):**\n        *   商 (Quotient): $11$\n        *   余り (Remainder): $0$\n\n    *   State the results clearly for both cases.",
+          "reasoning_tail": "times 11 = 704$\n        *   Wait, let's do the math:\n            *   $64 \\times 10 = 640$\n            *   $64 \\times 11 = 704$\n        *   Result: Quotient is $"
+        },
+        {
+          "id": "Q3",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 551,
+          "finish_reason": "stop",
+          "wall_s": 7.968,
+          "content_len": 220,
+          "reasoning_len": 1256,
+          "content_tail": "の通りです：\n\n* **符号部 (Sign bit):** 1 bit\n* **指数部 (Exponent bits):** 5 bit\n* **仮数部 (Mantissa/Fraction bits):** 10 bit\n\n**計算:**\n$1 + 5 + 10 = 16$\n\nしたがって、合計は16ビットとなります。",
+          "reasoning_tail": "s): 10 bits\n    *   Calculation: $1 + 5 + 10 = 16$.\n\n    *   Does it meet the user's specific request? Yes.\n    *   Is the math correct? $1 + 5 + 10 = 16$. Yes."
+        },
+        {
+          "id": "Q4",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 572,
+          "finish_reason": "stop",
+          "wall_s": 8.303,
+          "content_len": 118,
+          "reasoning_len": 1927,
+          "content_tail": "`tie_word_embeddings=true` は、入力埋め込み層と出力の言語モデルヘッドの間で同じ重み行列を共有させる設定です。これにより、重複するパラメータを削減して総パラメータ数を抑えられるため、メモリ使用量を節約できます。",
+          "reasoning_tail": "で総パラメータ数を削減できるため、結果としてメモリ使用量を節約できます。\n\n    *   Explanation of `tie_word_embeddings=true`? Yes.\n    *   Why it saves memory? Yes (replaces two matrices with one)."
+        },
+        {
+          "id": "Q5",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 515,
+          "finish_reason": "stop",
+          "wall_s": 7.424,
+          "content_len": 381,
+          "reasoning_len": 740,
+          "content_tail": " *   左側の行列の列数（704）と、右側の行列の行数（704）が一致しているため、行列積が定義されます。\n3.  **出力形状の決定**:\n    *   結果の行列の形状は、左の行列の「行数」と、右の行列の「列数」によって決まります。\n    *   したがって、出力は **[2816, 32]** となります。",
+          "reasoning_tail": "htarrow [2816, 32]$.\n\n    *   State the answer clearly: $[2816, 32]$.\n    *   Explain the reasoning (inner dimensions match, outer dimensions determine output)."
+        },
+        {
+          "id": "Q6",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 14.624,
+          "content_len": 876,
+          "reasoning_len": 2124,
+          "content_tail": "小なノイズに対して極めて敏感になり、数値的な不安定性（解の発散）を招きます。ここに $\\lambda I$ を加えることで、すべての固有値がゼロから離れて正の値へとシフトされ、行列が正定値かつ良条件（well-conditioned）になるため、ノイズに対して頑健（robust）で安定した解を得ることが可能になります。",
+          "reasoning_tail": "lating to Japanese (Formal/Academic tone):*\n        $\\lambda > 0$ を加える主な数値的メリットは、行列の条件数（condition number）を改善し、解の安定性を確保することにあります。具体的には、特異値がゼロに近い場合に生じる「逆問題における不安定"
+        },
+        {
+          "id": "Q7",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 400,
+          "finish_reason": "stop",
+          "wall_s": 5.829,
+          "content_len": 327,
+          "reasoning_len": 723,
+          "content_tail": "ルにおいて、各トークンに対して「Top-k」のExpertを選択する場合、選ばれた $k$ 個のExpertが「アクティブ（計算に関与する）」となり、残りのエキスパートは「非アクティブ（計算に関与しない）」となります。したがって、128個のうち8個がアクティブであれば、残りの120個が非アクティブということになります。",
+          "reasoning_tail": "   *   $128 - 8 = 120$.\n\n    *   The result is 120.\n    *   Explain the logic: Out of 128 experts, 8 are chosen to be active, so the rest (120) remain inactive."
+        },
+        {
+          "id": "Q8",
+          "closed": true,
+          "is_numeric": true,
+          "numeric_correct": true,
+          "completion_tokens": 731,
+          "finish_reason": "stop",
+          "wall_s": 10.508,
+          "content_len": 369,
+          "reasoning_len": 1369,
+          "content_tail": "ます。\n\n2.  **バイトから16進数への換算**:\n    16進数では、1文字で4ビット（0〜Fの16パターン）を表します。つまり、**2文字（8ビット分）で1バイト**を表現します。\n    したがって、32バイトを16進数に変換すると、$32 \\times 2 = 64$ となり、**64文字**になります。",
+          "reasoning_tail": "16進数への換算：1バイトは16進数2文字分（00〜FF）で表されるため、32バイト × 2 = 64文字となります。\n\n    *   Bytes: 32 bytes.\n    *   Hex characters: 64 characters.\n    *   Logic: $256 \\text{ bits} = "
+        },
+        {
+          "id": "Q9",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 1024,
+          "finish_reason": "length",
+          "wall_s": 14.634,
+          "content_len": 1129,
+          "reasoning_len": 1931,
+          "content_tail": "s N$ の巨大な Attention Matrix を計算する必要があります。SWA はこれを $N \\times \\text{window\\_size}$ に抑えるため、計算コストだけでなく、Attention 計算時に発生する一時的なメモリ使用量も大幅に削減されます。\n\n#### ② KV キャッシュの「再利用」",
+          "reasoning_tail": "n looks at all previous tokens. To compute attention for token $n$, you need all $n$ tokens in KV cache. As $n$ increases, the cache grows.\n        2.  **SWA:**"
+        },
+        {
+          "id": "Q10",
+          "closed": true,
+          "is_numeric": false,
+          "numeric_correct": null,
+          "completion_tokens": 741,
+          "finish_reason": "stop",
+          "wall_s": 11.018,
+          "content_len": 402,
+          "reasoning_len": 2048,
+          "content_tail": "ます。\n\n2.  **モデルの妥当性:**\n    データから未知の成分を推定する場合、$d \\ge 0$ の制約がないと、最適化計算の結果として、物理的にあり得ない「負の濃度」などが算出されてしまうのを防ぐためです。\n\n**簡潔に言えば：**\n**「解が物理的な意味（濃度や強度など）を持つようにするため」** です。",
+          "reasoning_tail": " ensure physical reality\" or \"Because quantities like concentration cannot be negative.\"\n\n    *   *Drafting the response:*\n        1.  **Physical meaning:** The"
+        }
+      ]
+    }
+  }
+}

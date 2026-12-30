@@ -1,0 +1,14 @@
+0.01.593.673 W load: control-looking token:    212 '</s>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.593.775 W load: control-looking token:     50 '<|tool_response>' was not control-type; this is probably a bug in the model. its type will be overridden
+0.01.610.679 W load: '</s>' is a normal token here, removing it from EOG list
+0.06.331.626 I cmn          init: llama threadpool init, n_threads = 8
+0.06.703.753 I 
+0.06.703.905 I system_info: n_threads = 8 (n_threads_batch = 8) / 16 | CUDA : ARCHS = 890 | USE_GRAPHS = 1 | FA_QUANTS = q4_0-q4_0,q8_0-q8_0,f16-f16,bf16-bf16,f8_e4m3-f8_e4m3 | NATIVE_FP8 = 1 | CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VNNI = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 | 
+0.06.704.671 I perplexity: saving all logits to /home/gemma4/work_val/ablit_wt2.logits
+0.06.704.685 I perplexity: tokenizing the input ..
+0.07.615.590 I perplexity: tokenization took 910.862 ms
+0.07.615.935 I perplexity: calculating perplexity over 48 chunks, n_ctx=512, batch_size=2048, n_seq=4
+0.35.588.794 I perplexity: 27.81 seconds per pass - ETA 5.55 minutes
+[1]162.3027,[2]300.4176,[3]398.6040,[4]686.4699,[5]702.3625,[6]959.0996,[7]1047.0205,[8]1041.2426,[9]1312.8040,[10]1389.9055,[11]1333.4701,[12]1363.6068,[13]1428.9161,[14]1315.6605,[15]1323.1109,[16]1259.0721,[17]1123.5698,[18]1225.5579,[19]1161.6288,[20]1145.0846,[21]1063.1490,[22]1014.8146,[23]907.1465,[24]828.5242,[25]780.6922,[26]702.0583,[27]679.4141,[28]677.6284,[29]663.0989,[30]674.4796,[31]654.3872,[32]662.0411,[33]662.9309,[34]666.2662,[35]669.2954,[36]676.4908,[37]696.8487,[38]683.8060,[39]719.8861,[40]727.7586,[41]713.4589,[42]730.2621,[43]748.9249,[44]721.9334,[45]728.8156,[46]724.7406,[47]746.7403,[48]735.8627,
+5.28.481.620 I Final estimate: PPL = 735.8627 +/- 35.76171
+

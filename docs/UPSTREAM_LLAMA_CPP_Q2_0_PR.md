@@ -1,93 +1,59 @@
-# PR Draft: `ggml: improve Q2_0 dense-PTQ quantization and enable imatrix weights via signed-d ALS`
+# Upstream Validation Report for `ggml-org/llama.cpp` Issue `#34834` & PR `#33935`
 
-> Ready-to-submit upstream PR description for **`ggml-org/llama.cpp`** (related to **Issue #34834**).
-> Accompanying patch: [`patches/llama_cpp_q2_0_signed_als.patch`](../patches/llama_cpp_q2_0_signed_als.patch) (verified with `git apply --check -p1` against `master`).
-> Standalone C11 test & benchmark: [`patches/test_q2_0_signed_als.c`](../patches/test_q2_0_signed_als.c).
+> **Submission Strategy (`2026-12-30`):** Do **NOT** open a duplicate PR. Upstream already has open **PR `#33935`** and **Issue `#34834`** (`@saim-x`, branch `fix/q2-0-signed-4level`). Our 4-way real-model `Gemma-4-26B-A4B` (`ne[0] = 704`) benchmark shows that **`PR #33935`** is fastest and lowest KLD/PPL overall, **`@saim-x / #34834`** matches within ~1 SE while preserving ternary QAT fast-path + non-imatrix support, and our experimental 12-seed `amax` ALS (`patches/llama_cpp_q2_0_signed_als.patch`) is slower with no accuracy gain.
+>
+> Post the section below directly as a supporting third-party validation comment on **Issue `#34834`** (and cross-link **PR `#33935`**).
 
 ---
 
-## Suggested PR Title
+## Ready-to-Post Comment for `ggml-org/llama.cpp#34834` (and `#33935`)
 
-```text
-ggml : improve Q2_0 PTQ quality and enable imatrix weighting with signed-d ALS
-```
+### Real-Model `Gemma-4-26B-A4B` (`ne[0]=704`, 30× `ffn_down_exps`) 4-Way `Q2_0` Benchmark + `CUDA0` Backend Verification
 
-## Summary
+We ran an end-to-end single-command comparison of four `Q2_0` encoders on **non-abliterated `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized`** — a real production workload where `ffn_down_exps` (`7.61B` weights, 30 layers × 128 experts, `ne[0] = 704`) is indivisible by `QK_K = 256` (`704 % 256 = 192`), making standard `GGML_TYPE_Q2_0` (`QK2_0 = 64`, `704 = 64 × 11`) the only zero-padding 2-bit format that fits the full 26B MoE into an **8GB VRAM GPU (`6.4435 GiB`)**.
 
-`GGML_TYPE_Q2_0` (block size `QK2_0 = 64`, 2.25 bpw) is currently the smallest native 2-bit format that cleanly divides non-256-multiple tensor rows such as `Gemma-4-26B-A4B` `ffn_down_exps` (`ne[0] = 704`, where `704 % 256 = 192` forces K/IQ 256-block quants to fall back to 4.50 bpw `Q4_0`/`IQ4_NL`, adding `+1.99 GiB` bloat).
+#### Test Setup (Apples-to-Apples)
+- **Model & Pin Layout:** `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` -> single-command `llama-quantize` with identical `imatrix` (`clean_26b_moe.imatrix`, `109 MB`, `SHA256=b53a571c...`), identical explicit pins (`attn_*=q4_k`, shared `ffn_*=iq4_nl`, `ffn_down_exps=q2_0`, `token_embd=iq4_xs`, fixed per-layer `ffn_gate_up_exps` mix), producing **identical `6.4435 GiB` (`6,918,628,800 B`)** GGUFs.
+- **Commits Tested:**
+  - `master`: `e5a20b0c0a5a891c64dcd2b03514d39d8821fbe6`
+  - `PR #33935`: `84cbfa45232627dab846824db773d50e92e7da25`
+  - `@saim-x / #34834` (`fix/q2-0-signed-4level`): `b6a1e05bd35c96cf5c5f3f984d417dea0a1f18ed`
+  - `ours` (12-seed `amax` signed-`d` ALS): `patches/llama_cpp_q2_0_signed_als.patch` applied to `e5a20b0c`
+- **Evaluator:** Unmodified stock `master` `llama-perplexity` on `wikitext-2-raw-v1/wiki.test.raw` (`Full PPL` over all `570` chunks; `KLD` vs Stock BF16 over `48` chunks / `24,576` tokens), running on NVIDIA L4 (`sm_89`).
 
-While `quantize_row_q2_0_ref`'s `d = amax` heuristic is exact for **ternary QAT models** (`{-a, 0, +a}`, where NMSE ≈ 0), two limitations appear when `Q2_0` is used for **dense-model post-training quantization (PTQ)**:
+#### 1. `wikitext-2-raw` PPL, KLD & Quantization Time (Single-Command `llama-quantize`)
 
-1. **`d = amax` collapses dense Gaussian weights to zero and never uses `q = 3` or `d < 0`:**
-   Because `dequantize_row_q2_0` decodes `((int)q - 1) * d` (`q ∈ {0, 1, 2, 3}` → `{-1, 0, +1, +2} * d`), setting `d = amax` on non-ternary weights causes:
-   - Any weight with `|w| < 0.5 * amax` to round to `q = 1` (**zero**, ~`79.5%` on iid Gaussian weights).
-   - Code `q = 3` (`+2 * d`) to be unused (`0.00%`).
-   - Negative scales (`d < 0`), which mirror the asymmetric grid to `{-2, -1, 0, +1} * |d|`, to be unused (`0.00%`).
-2. **`quantize_q2_0` ignores `quant_weights` (`imatrix`):**
-   Even when `quant_weights != NULL`, lines 2130–2134 call `quantize_row_q2_0_ref(...)`, dropping the importance matrix completely.
+| Encoder | Quant Time | Size (GiB) | WT2 Full PPL (`570c`) | WT2 Mean KLD (`48c`) | Median KLD | P99 KLD | Top-1 Match |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `master` (`d = amax`, ignores `imatrix`) | `511 s` | `6.4435` | `1,832.52` | `1.8416` | `1.5283` | `7.9696` | `39.86%` |
+| **`PR #33935` (`make_qx_quants` `imatrix`)** | **`563 s`** | `6.4435` | **`1,312.96`** (`-28.4%`) | **`1.1386`** (`-38.2%`) | **`0.9166`** | `5.1961` | **`50.52%`** |
+| **`@saim-x / #34834` (6-seed RMS ALS + ternary-safe)** | `610 s` | `6.4435` | `1,358.82` (`-25.8%`) | `1.1490` (`-37.6%`) | `0.9199` | `5.2316` | `50.38%` |
+| `ours` (12-seed `amax` ALS) | `927 s` | `6.4435` | `1,411.41` (`-23.0%`) | `1.1529` (`-37.4%`) | `0.9226` | **`5.1731`** | `50.17%` |
 
-*(Credit: prior work by **Myric** on Nemotron-3.5-Lightning demonstrated that improving the `Q2_0` encoder + enabling `imatrix` yields substantial real-model PPL gains, `12.65 -> 7.84`. This patch builds on that insight with a 12-seed signed-`d` ALS solver that preserves exact reconstruction on ternary blocks as well.)*
+*(Note: High absolute bare-Wikipedia PPL on Gemma 4 `-it` checkpoints — `730.62` even on Stock BF16 — is expected without chat-template wrapping; relative deltas and KLD vs Stock BF16 are the meaningful metrics.)*
 
-## Proposed Fix
+#### 2. `CUDA0` (`sm_89`) & `CPU` Backend Compatibility Tests (`test-quantize-fns` + `test-backend-ops`)
 
-This patch adds a minimal, self-contained helper `quantize_block_q2_0_signed_als` and wires `quantize_row_q2_0_ref` (`qw = NULL`) and a new `quantize_row_q2_0_impl` (`quant_weights != NULL`) to it:
+Verified that signed FP16 `d` (`d < 0` on ~50.8% of blocks) passes all CUDA and CPU `Q2_0` kernels with zero inference-kernel changes:
 
-- Handles all-zero blocks cleanly (`d = 0.0f`, `qs = 0x55`, i.e., `q = 1` everywhere so `(1 - 1) * 0 == 0`).
-- Evaluates 12 signed multi-start seeds `{-0.74, -0.60, -0.50, -0.42, -0.34, -0.27, +0.27, +0.34, +0.42, +0.50, +0.60, +0.74} * amax`, running 4 weighted Alternating Least Squares (ALS) iterations per seed over `c = clamp(roundf(w / d), -1, 2)`.
-- Clamps `d` to `[-65500.0f, 65500.0f]`, converts through exact `GGML_FP32_TO_FP16` / `GGML_FP16_TO_FP32`, and selects the minimum post-FP16 weighted reconstruction error across all 12 candidates.
+- **`@saim-x / #34834` (`b6a1e05b`):**
+  - `test-quantize-fns` (incl. `Testing q2_0` and `Testing degenerate imatrix: - q2_0`): **PASS (exit `0`)**
+  - `test-backend-ops test -b CUDA0 -o MUL_MAT -p "type_a=q2_0"`: **`85/85 tests passed | Backend CUDA0: OK`**
+  - `test-backend-ops test -b CPU -o MUL_MAT -p "type_a=q2_0"`: **`85/85 tests passed | Backend CPU: OK`**
+- **`ours` (12-seed ALS on `e5a20b0c`):**
+  - `test-quantize-fns`: **PASS (exit `0`)**
+  - `test-backend-ops` `CUDA0` & `CPU` (`MUL_MAT type_a=q2_0`): **`85/85 tests passed | OK`** on both.
 
-### Compatibility Guarantee (Zero Format / Kernel Churn)
+#### 3. Downstream Task & Stock-Runtime Verification (6.4435 GiB `Q2_0` Build)
 
-- **On-disk GGUF format:** unchanged (`block_q2_0`, 18 bytes / 64 weights, signed FP16 `d` + 2-bit packed `qs`).
-- **Dequantization (`dequantize_row_q2_0`):** unchanged.
-- **CPU / CUDA / Metal / Vulkan inference kernels (`vec_dot_q2_0_q8_1`, `ggml_cuda_mmq_load_tiles_q2_0`, `dequantize_q2_0`, `ggml_vec_dot_q2_0_q8_0_generic`):** unchanged (all verified in upstream source to load `block_q2_0.d` as signed FP16 -> float without sign assumptions).
-- **Synthetic benchmark note:** On iid Gaussian synthetic weights below, ~67 percentage points of the `-76.01%` NMSE drop come from moving off `d = amax` (e.g. `d = amax/2`), while Signed-`d` ALS adds `-18–33%` over `d = amax/2` (and heavy-tailed real weights show smaller relative drops than iid Gaussian). Real-model CUDA `E2B` and `26B-A4B` measurements are reported in **Real-Model Verification** below.
-- Uses existing `FLT_MAX`, `fabsf`, `roundf`, `memset`, `memcpy` conventions in `ggml-quants.c`.
+- **External Benchmarks (`seed=42`, unmodified `llama-server`):**
+  - Clean `26B ThinkA-6600M` (`@saim-x` build, `6.4435 GiB`): **`GSM8K Direct 86/100 (86.0%)`**, **`GSM8K Think512 85/100 (85.0%)`**, **`HumanEval FULL 120/164 (73.2%)`**, native `<|tool_call>` syntax **`8/8`**.
+  - Compare `15.64 GiB` `Q4_K_M`: `GSM8K 92.0% / 92.0%`, `HumanEval 89.6%`.
+- **Unmodified Stock Binary Real-Silicon Check (Dell G15 RTX 4060 Laptop `8,188 MiB`, Linux, stock `llama.cpp b13559` + Ollama):**
+  - Loads and runs `16K q8_0` at **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`, `-ub 64`)** and **`94.1 tok/s` (`tg128`) / `1,120 tok/s` (`pp512`)** in performance profile, confirming 100% binary compatibility with existing inference kernels.
 
-## Verification & Benchmark (`results/llama_cpp_q2_0_c_patch_bench.json`)
+#### Summary for Maintainers
+1. Both **`PR #33935`** and **`@saim-x / #34834`** deliver a massive, real-world quality jump on `Gemma-4-26B-A4B` `ne[0]=704` (`-38%` Mean KLD, `+10.5 pp` Top-1, `-26–28%` PPL) with minimal quantization overhead (`+52–99 s` vs `master`) and `85/85` `CUDA0` + `CPU` backend test passes.
+2. **`PR #33935`** was fastest (`563 s`) and scored slightly better on KLD/PPL with `imatrix`, while **`@saim-x / #34834`** stays within ~1 SE, adds `q2_0` degenerate-imatrix testing, and preserves the exact ternary-QAT fast path + non-imatrix PTQ improvement. Either (or combining `#33935`'s `imatrix` path with `#34834`'s ternary-QAT guard) cleanly resolves real-world `ne[0]=704` MoE quantization without needing heavier 12-seed ALS.
 
-Measured with `patches/test_q2_0_signed_als.c` compiled with `cc -O3 -std=c11 -Wall -Wextra -Werror` on a single `Gemma-4-26B-A4B` `ffn_down_exps` expert shape (`[2816, 704]`, `1,982,464` Gaussian weights, `30,976` `Q2_0` blocks) with log-normal channel importance `qw[j] = exp(1.2 * N(0, 1))`:
-
-| Encoder | Weight NMSE | SQNR (dB) | `imatrix`-Weighted NMSE | `d < 0` Share | Zero Share | Code Histogram `[q=0, q=1, q=2, q=3]` | Encode Time (ms) | Throughput (MB/s) |
-| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| Upstream `quantize_row_q2_0_ref` (`d = amax`) | `0.512903` | `2.8996` | `0.513495` | `0.0000` | `0.7946` | `[0.1030, 0.7946, 0.1024, 0.0000]` | `3.227` | `2343.51` |
-| **Patched Signed-`d` ALS (unweighted)** | **`0.123037`** (`-76.01%`) | **`9.0996`** (`+6.20 dB`) | `0.123260` | `0.5054` | `0.3856` | `[0.2932, 0.3856, 0.2391, 0.0821]` | `94.727` | `79.83` |
-| **Patched Signed-`d` ALS (`imatrix`-weighted)** | `0.137104` | `8.6295` | **`0.103160`** (`-79.91%` vs upstream, `-16.31%` vs unweighted) | `0.5058` | `0.3718` | `[0.3028, 0.3718, 0.2354, 0.0899]` | `118.746` | `63.69` |
-
-Zero-block unit test: `PASSED`.
-
-### Real-Model Verification (Live CUDA `sm_75` & `sm_89`)
-
-Measured end-to-end with `refit_gguf_scales.py` Pass 0 (identical signed-`d` 4-level `imatrix` ALS algorithm, `+0 B` delta):
-
-| Checkpoint | GPU | Metric | Upstream `Q2_0` (`d = amax`) | Patched Signed-`d` `Q2_0` ALS | Delta / Notes |
-| :--- | :---: | :--- | :---: | :---: | :--- |
-| **`Gemma-4-E2B` Proxy** (`results/e2b_gate_report.md`, Run 3 `72a74d1`) | T4 (`sm_75`) | Holdout Mean KLD | `7.2498` *(Run 1: `8.6251`, corrupt UTF-8 `0xc2`, `0/8` tool-call)* | **`0.7751`** | **`-89.31%`**, `neg_d_share = 0.537..0.576`, `93.34 tok/s` |
-| **`Gemma-4-26B-A4B`** (`results/colab_26b_moe.json`, `results/colab_26b_moe_refit_summary.json`) | L4 (`sm_89`) | `30/30` `ffn_down_exps` Weight MSE (`7.61B`, `ne[0]=704`) | Baseline | **`-71.85%` to `-75.69%`** (mean **`-74.96%`**) | `neg_d_share = 0.507..0.509`, `0 B` delta |
-| **`Gemma-4-26B-A4B`** (`6.6797 GiB` Legacy v1) | L4 (`sm_89`) / RTX 4060 | Holdout PPL / Median KLD / `<\|tool_call>` / Decode | — | **`PPL 16.5029 ± 0.75377`** / **`0.3430`** / **`8/8`** / **`113.59 tok/s`** L4 (`104.2 tok/s` RTX 4060) | Native CUDA `Q2_0` kernels, zero padding |
-| **`Gemma-4-26B-A4B`** (`6.4435 GiB` **`ThinkA-6600M`**, `results/gcp_26b_think_sweep_summary.json`) | L4 (`sm_89`) | KLD (`med`/`mean`) / VRAM `16K q8_0` / `<\|tool_call>` / Think ON | — | **`0.1264` / `0.5092`** / **`7,716 MiB` PASS** / **`8/8`** / **`10/10 & 6/6`** (`100.69 tok/s`) | Protecting `attn_*`=`Q4_K` & shared `ffn_*`=`IQ4_NL` + Signed-`Q2_0` ALS |
-
-### Upstream `llama.cpp` Test Suite Verification (`533fce6`, Apple Silicon CPU)
-
-- `git apply --check -p1` & `git apply -p1` on `ggml-org/llama.cpp` `533fce6`: **clean** (`ggml/src/ggml-quants.c`, `108 insertions(+), 24 deletions(-)`).
-- `./build/bin/test-quantize-fns` (including `Testing q2_0`): **PASSED (exit `0`)**.
-- `./build/bin/test-backend-ops test -b CPU -o MUL_MAT -p "type_a=q2_0"`: **`85/85 tests passed` | `Backend CPU: OK` | `2/2 backends passed` | `OK`**.
-
-## How to Reproduce
-
-```bash
-git apply --check -p1 patches/llama_cpp_q2_0_signed_als.patch
-cc -O3 -std=c11 -Wall -Wextra -Werror patches/test_q2_0_signed_als.c -lm -o /tmp/test_q2_0_signed_als
-/tmp/test_q2_0_signed_als
-```
-
-## Notes for Reviewers
-
-- For `quantize_q2_0` on very large tensors, the 12-seed × 4-iter scalar loop runs at ~64–80 MB/s single-threaded on Apple M4 (~1.2–1.5 s per `128 × 2816 × 704` layer across threads), which is negligible compared to a full `llama-quantize` pass and strictly one-time offline quantization cost.
-- Once merged, downstream tools (including our `refit_gguf_scales.py` Pass 0 workaround) will no longer need to re-encode `Q2_0` blocks after `llama-quantize`.
-
-## Checklist Before Submitting Live PR
-
-- [x] Populate end-to-end `llama-perplexity --kl-divergence` delta on a real `Gemma-4-26B-A4B` or `E2B` checkpoint (`results/e2b_gate_report.md` / `results/colab_26b_moe.json` / `results/colab_26b_moe_refit_summary.json`).
-- [x] Run upstream `test-quantize-fns` and `test-backend-ops` on target llama.cpp checkout (`533fce6`) after applying the patch (`test-quantize-fns` exit `0` incl. `q2_0`; `test-backend-ops -b CPU -o MUL_MAT -p "type_a=q2_0"` **`85/85 tests passed`**, `Backend CPU: OK`).
-- [ ] Link Issue `#34834` in the GitHub PR body (`Fixes #34834` or `Addresses #34834`).
+Full reproduction scripts and raw logs: `KURENAI-beat/gemma4-8gb-zbr` (`results/wave1_validation_summary.md`, `results/q2_0_4way_wt2_runs.tsv`, `results/cuda_q2_0_backend_tests.txt`).

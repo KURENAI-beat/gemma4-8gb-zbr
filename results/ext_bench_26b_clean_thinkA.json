@@ -1,0 +1,451 @@
+{
+  "label": "26b_clean_thinkA",
+  "timestamp_utc": "2026-12-30T12:44:27Z",
+  "gguf_file": "Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf",
+  "gguf_bytes": 6918629248,
+  "gguf_gib": 6.4435,
+  "gguf_sha256": "2235cb1edeaf1f617f05e5c2651d421cdfc0c9c0fc7015fe0f4c546a5c653629",
+  "seed": 42,
+  "n_parallel": 4,
+  "ctx_size": 16384,
+  "kv_type": "q8_0",
+  "suites": [
+    {
+      "suite": "gsm8k_direct",
+      "dataset": "openai/gsm8k (main/test)",
+      "n": 100,
+      "passed": 86,
+      "accuracy": 0.86,
+      "ci95": [
+        0.7786,
+        0.9147
+      ],
+      "truncated_count": 7,
+      "error_count": 0,
+      "avg_completion_tokens": 290.2,
+      "wall_sec": 143.75,
+      "sampling": {
+        "temperature": 0.0,
+        "top_p": null,
+        "min_p": null,
+        "repeat_penalty": null,
+        "seed": 42,
+        "max_tokens": 512,
+        "enable_thinking": false
+      },
+      "failure_samples": [
+        {
+          "idx": 0,
+          "ok": false,
+          "gold": "18",
+          "pred": "3",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "\\frac{1}{6}x - 1 = 5$\n\n**Step 7: Solve for $x$.**\n$\\frac{1}{6}x = 5 + 1$\n$\\frac{1}{6}x = 6$\n$x = 6 \\times 6$\n$x = 36$\n\n**Verification:**\nTotal = 36\nGreen house: $\\frac{1}{3} \\times"
+        },
+        {
+          "idx": 6,
+          "ok": false,
+          "gold": "36",
+          "pred": "10",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": " seconds.\n\nWait, let's re-read. \"Gerald changed his diet, which improved his speed by 10%.\"\nIn many math problems, \"improving speed by 10%\" is interpreted as the time being reduced"
+        },
+        {
+          "idx": 12,
+          "ok": false,
+          "gold": "50",
+          "pred": "54",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 319,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "of 3 action figures: $3 \\times \\$5 = \\$15$\n*   Total cost of 1 doll: $1 \\times \\$19 = \\$19$\n\n**Step 4: Sum the totals.**\nTotal value = $\\$20 + \\$15 + \\$19 = \\$54$\n\nFinal Answer: 54"
+        },
+        {
+          "idx": 15,
+          "ok": false,
+          "gold": "5",
+          "pred": "0.5",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 224,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "ac{3.5 \\text{ pounds}}{7 \\text{ days}}$$\n\n4.  **Perform the division:**\n    $$3.5 \\div 7 = 0.5$$\n\nSo, the flock of ten ducks needs 0.5 pounds of insects per day.\n\nFinal Answer: 0.5"
+        },
+        {
+          "idx": 20,
+          "ok": false,
+          "gold": "192",
+          "pred": "176",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 235,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "s:**\n    Since each stall contains 22 cows, we need to find the total number of cows in 8 of these stalls.\n    Total cows in 8 stalls = $22 \\times 8 = 176$ cows.\n\nFinal Answer: 176"
+        },
+        {
+          "idx": 23,
+          "ok": false,
+          "gold": "123",
+          "pred": "133",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 240,
+          "had_reasoning": false,
+          "error": null,
+          "tail": " 1/10 × Boys\nNongendered = 1/10 × 30 = 3\n\n**Step 4: Calculate the total number of children.**\nTotal = Boys + Girls + Nongendered\nTotal = 30 + 100 + 3\nTotal = 133\n\nFinal Answer: 133"
+        },
+        {
+          "idx": 28,
+          "ok": false,
+          "gold": "20",
+          "pred": "0",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "or if I missed a step.\nWriting: 4 hours\nRecording: 2 hours\nEditing: 1.5 hours (90 minutes)\nTotal: 4 + 2 + 1.5 = 7.5 hours.\nEditing time: 1.5 hours.\nPercentage: $1.5 / 7.5 = 1/5 = 0"
+        },
+        {
+          "idx": 29,
+          "ok": false,
+          "gold": "2000",
+          "pred": "8",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "on:**\nSteps to/from school: 5,000\nSteps with friend: 1,000\nSteps during jog: 2,000\nTotal steps taken: $5,000 + 1,000 + 2,000 = 8,000$.\nSteps remaining to reach 10,000: $10,000 - 8,"
+        },
+        {
+          "idx": 42,
+          "ok": false,
+          "gold": "1600",
+          "pred": "12",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": "e rest 2x4 ($4):\n        *   $24 - 6 = 18$. $18 / 4 = 4.5$ (not possible to buy half a piece).\n    *   If he buys two 2x8 ($12) and the rest 2x4 ($4):\n        *   $24 - 12 = 12$. $"
+        },
+        {
+          "idx": 57,
+          "ok": false,
+          "gold": "145",
+          "pred": "30",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "had_reasoning": false,
+          "error": null,
+          "tail": ": Calculate the missing points.**\nThe threshold is 400 points.\nMissing points = $400 - 255 = 145$.\n\n**Double check the math:**\nAdam: 50\nBetty: $50 \\times 1.3 = 65$\nTom: $65 - 30 = "
+        }
+      ]
+    },
+    {
+      "suite": "humaneval_direct",
+      "dataset": "openai/openai_humaneval (test)",
+      "n": 164,
+      "passed": 120,
+      "pass_at_1": 0.7317,
+      "ci95": [
+        0.6592,
+        0.7936
+      ],
+      "syntax_error_count": 7,
+      "timeout_count": 0,
+      "truncated_count": 44,
+      "error_count": 0,
+      "avg_completion_tokens": 298.6,
+      "wall_sec": 255.65,
+      "sampling": {
+        "temperature": 0.0,
+        "seed": 42,
+        "max_tokens": 512,
+        "enable_thinking": false
+      },
+      "failure_samples": [
+        {
+          "idx": 10,
+          "task_id": "HumanEval/10",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 302,
+          "error": null
+        },
+        {
+          "idx": 32,
+          "task_id": "HumanEval/32",
+          "ok": false,
+          "reason": "TypeError: must be real number, not NoneType",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 38,
+          "task_id": "HumanEval/38",
+          "ok": false,
+          "reason": "syntax_error: expected an indented block after 'if' statement on line 42",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 41,
+          "task_id": "HumanEval/41",
+          "ok": false,
+          "reason": "syntax_error: unterminated string literal (detected at line 17)",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 47,
+          "task_id": "HumanEval/47",
+          "ok": false,
+          "reason": "syntax_error: unterminated triple-quoted string literal (detected at line 51)",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 62,
+          "task_id": "HumanEval/62",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 65,
+          "task_id": "HumanEval/65",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 73,
+          "task_id": "HumanEval/73",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 76,
+          "task_id": "HumanEval/76",
+          "ok": false,
+          "reason": "AssertionError: This prints if this assert fails 2 (also good for debugging!)",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 267,
+          "error": null
+        },
+        {
+          "idx": 83,
+          "task_id": "HumanEval/83",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 84,
+          "task_id": "HumanEval/84",
+          "ok": false,
+          "reason": "AssertionError: Error",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        },
+        {
+          "idx": 86,
+          "task_id": "HumanEval/86",
+          "ok": false,
+          "reason": "AssertionError",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 512,
+          "error": null
+        }
+      ]
+    },
+    {
+      "suite": "gsm8k_think512",
+      "dataset": "openai/gsm8k (main/test)",
+      "n": 100,
+      "passed": 85,
+      "accuracy": 0.85,
+      "ci95": [
+        0.7672,
+        0.9069
+      ],
+      "truncated_count": 17,
+      "error_count": 0,
+      "avg_completion_tokens": 836.6,
+      "wall_sec": 744.33,
+      "sampling": {
+        "temperature": 0.6,
+        "top_p": 0.95,
+        "min_p": 0.01,
+        "repeat_penalty": 1.05,
+        "seed": 42,
+        "max_tokens": 1536,
+        "enable_thinking": true
+      },
+      "failure_samples": [
+        {
+          "idx": 0,
+          "ok": false,
+          "gold": "18",
+          "pred": "36",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "      $\\frac{1}{2}(\\frac{1}{3}x - 2) = 5$.\n        $\\frac{1}{3}x - 2 = 10$.\n        $\\frac{1}{3}x = 12$.\n        $x = 36$.\n\n    *   Total = 36.\n    *   Green house: $\\frac{1}{3}(36"
+        },
+        {
+          "idx": 6,
+          "ok": false,
+          "gold": "36",
+          "pred": "400",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "peed by 10%\" means the *time* decreased by 10%: $40 \\times 0.9 = 36$.\nHowever, the question says \"speed improved\", which mathematically refers to velocity.\n\nLet's re-calculate $400"
+        },
+        {
+          "idx": 10,
+          "ok": false,
+          "gold": "2125",
+          "pred": "3",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " 3 * 500 = 1500\n    Set 3 = 500 / 4 = 125\n    Total = 500 + 1500 + 125 = 2125.\n\n    Let's try Interpretation B again:\n    Set 1 = 500\n    Set 2 = 500 + (3 * 500) = 2000\n    Set 3 ="
+        },
+        {
+          "idx": 11,
+          "ok": false,
+          "gold": "32",
+          "pred": "17",
+          "finish_reason": "stop",
+          "truncated": false,
+          "completion_tokens": 799,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "sin's sea horses = 6 + 3 = 9\n- Total clownfish = Anakin's clownfish + Locsin's clownfish = 3 + 5 = 8\n- Total fish = Total seahorses + Total clownfish = 9 + 8 = 17\n\nFinal Answer: 17"
+        },
+        {
+          "idx": 12,
+          "ok": false,
+          "gold": "50",
+          "pred": "4",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " is actually a single sentence. Let's look at it:\n    \"The doll cost as much as (3 action figures and one red car) cost $4.\"\n    Wait, that doesn't make sense. \"one red car cost $4"
+        },
+        {
+          "idx": 18,
+          "ok": false,
+          "gold": "145",
+          "pred": "34",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " Let's check if there's any other interpretation.\n    \"Twenty dozen cups cost $1200 less than the total cost of half a dozen plates sold at $6000 each.\"\n    Total Cost (Cups) = $34"
+        },
+        {
+          "idx": 20,
+          "ok": false,
+          "gold": "192",
+          "pred": "8",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "y, putting an equal number of the new cows into each of the twenty stalls.\"\n    If he puts 40 cows into 20 stalls, each stall gets 2 cows.\n    The question: \"How many cows are in 8"
+        },
+        {
+          "idx": 36,
+          "ok": false,
+          "gold": "11050",
+          "pred": "65",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "alculate 17 * 65 one more time.\n    17 * 6 = 102.\n    17 * 5 = 85.\n    102 + 85 = 1105.\n    So 170 * 65 = 11050.\n\n    Double-checking:\n    170 * 65:\n    17 * 65 = 1105\n    170 * 65"
+        },
+        {
+          "idx": 38,
+          "ok": false,
+          "gold": "1",
+          "pred": "10",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": "it's straightforward.\n    Is there any other way to interpret \"received a 10 percent discount\"? No, it's also straightforward.\n\n    Wait, let me re-read the question one more time."
+        },
+        {
+          "idx": 48,
+          "ok": false,
+          "gold": "450",
+          "pred": "1000",
+          "finish_reason": "length",
+          "truncated": true,
+          "completion_tokens": 1536,
+          "had_reasoning": true,
+          "error": null,
+          "tail": " This is a bit poorly phrased. Let's think about it logically. If someone sells more, they should earn *more* than if they only sold $1000.\n    If Antonella sells $1000, she gets $"
+        }
+      ]
+    }
+  ]
+}
