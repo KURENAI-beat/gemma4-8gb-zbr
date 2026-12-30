@@ -25,6 +25,11 @@ tags:
 
 > **Status (`2026-12-30`):** **Flagship upgraded to `ThinkA-6600M-Q2_0` (`6.4435 GiB`) — ALL Hard Gates PASSED!** (`results/gcp_26b_think_sweep_summary.json`, `results/gcp_26b_think_candA_6600m.json`, `results/diagnose_26b_think_candA_6600m.md`). By pinning always-active `attn_(q|k|v|output)` to `Q4_K` and shared `ffn_(gate|up|down)` to `IQ4_NL`, `6.4435 GiB` passes **`16K q8_0` = `7,716.0 MiB`**, cuts `mean_kld` **`-46.4%` (`0.9494 -> 0.5092`)**, hits **`8/8` tool-call**, **`0%` refusal**, **`100.69 tok/s`**, **`10/10` Direct**, and **`10/10` closure + `6/6` numeric accuracy with Thinking ON** (`rec_2048` & `--reasoning-budget 512`).
 
+> **Real-silicon RTX 4060 Laptop (`8,188 MiB`, Dell G15, `results/rtx4060_thinka_6600m.md`):** ThinkA-6600M `16384:q8_0` peak **`7,589 MiB` PASS** (quiet profile, `211 MiB` under the `7,800 MiB` cap), performance-profile `tg128` **`94.1 tok/s`** / `pp512` **`1,120 tok/s`** (`-ub 64`), Ollama `num_ctx 16384` peak **`6,853 MiB` PASS**, native tool-call **`8/8`** on-device.
+>
+> **Arithmetic note:** at ~`2.18 bpw` compression, multi-digit mental arithmetic can be off by a few units (observed: `704 ÷ 256` remainder `188` vs correct `192`); for exact calculation, use the native tool-call (`8/8`) with a Python/calculator tool.
+
+
 Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) inside an **8GB VRAM GPU** using standard, unmodified **`llama.cpp`**, **Ollama**, and **LM Studio** — with **zero custom inference kernels**, **zero `704 -> 768` zero-padding**, and **zero byte overhead** from our in-place `Signed-Q2_0` ALS re-encoder (`STAGE4_MODE=q2_0_only`).
 
 Pipeline & reproducible code: [`KURENAI-beat/gemma4-8gb-zbr`](https://github.com/KURENAI-beat/gemma4-8gb-zbr)
@@ -176,7 +181,7 @@ llama-server \
 ```bash
 cat <<'EOF' > Modelfile
 FROM ./Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf
-PARAMETER num_ctx 8192
+PARAMETER num_ctx 16384
 PARAMETER temperature 0.6
 PARAMETER top_p 0.95
 PARAMETER min_p 0.01

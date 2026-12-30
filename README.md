@@ -14,6 +14,11 @@ An end-to-end, mathematically audited pipeline for building **8GB-VRAM resident*
 | Model / Variant | Size | L4 `16K q8_0` Peak VRAM | Hard Gate | Decode `tg128` | Refusal (20p) | `<\|tool_call>` (8p) | Holdout KLD (`med` / `mean`) | Thinking ON (`rec_2048` / `budget512`) |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
 | **`26B-A4B` New Flagship Hero (`ThinkA-6600M-Q2_0`)** | **`6.4435 GiB`** | **`7,716.0 MiB` PASS** | **PASS** | **`100.69 tok/s`** *(`pp512=3,183`)* | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.1264` / `0.5092`** | **`10/10 & 6/6`** / **`10/10 & 6/6`** *(direct `10/10`)* |
+
+> **Real-silicon RTX 4060 Laptop (`8,188 MiB`, Dell G15, `results/rtx4060_thinka_6600m.md`):** ThinkA-6600M `16384:q8_0` peak **`7,589 MiB` PASS** (quiet profile, `211 MiB` under the `7,800 MiB` cap), performance-profile `tg128` **`94.1 tok/s`** / `pp512` **`1,120 tok/s`** (`-ub 64`), Ollama `num_ctx 16384` peak **`6,853 MiB` PASS**, native tool-call **`8/8`** on-device.
+>
+> **Arithmetic note:** at ~`2.18 bpw` compression, multi-digit mental arithmetic can be off by a few units (observed: `704 ÷ 256` remainder `188` vs correct `192`); for exact calculation, use the native tool-call (`8/8`) with a Python/calculator tool.
+
 | **`26B-A4B` Cand B (`ThinkB-6840M-Q2_0`, ref)** | `6.6798 GiB` | `7,958.0 MiB` *(+158)* | VRAM fail | **`102.66 tok/s`** *(`pp512=3,347`)* | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.1112` / `0.4726`** | **`10/10 & 6/6` (40/40 all 4 modes!)** |
 | **`12B-QAT` Hero (`Q4_K_M`, RTX 4060 verified)** | **`6.4745 GiB`** | `7,800.0 MiB` *(RTX 4060 `7,712 MiB` PASS)* | **PASS** | `31.5–32.6 tok/s` | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | **`0.0329` / `0.2641`** | `9/10` *(`rec + -n 2048`, direct `10/10`)* |
 | **`26B-A4B` Legacy v1 (`ZBR-Q2_0`)** | `6.6797 GiB` | `7,990.0 MiB` *(RTX 4060 `ctx 4096 q4_0` / Ollama `8K`)* | VRAM fail | `104.2–113.59 tok/s` | **`0.0%`** (`0/20`) | **`8/8`** (`100%`) | `0.3430` / `0.9494` (`PPL=16.50`) | `8/10 & 5/6` / `10/10 & 4/6` *(direct `9/10`)* |
