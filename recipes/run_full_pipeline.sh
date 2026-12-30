@@ -89,7 +89,7 @@ case "${TARGET}" in
     #   Override TARGET_SIZE=6600M (~6.45 GiB 16K sweet spot) or TARGET_SIZE=6840M (~6.68 GiB Hero budget).
     QUANT_ARGS=(
       --token-embedding-type iq4_xs
-      --tensor-type "blk\\..*\\.attn_.*\\.weight=q4_k"
+      --tensor-type "blk\\..*\\.attn_(q|k|v|output)\\.weight=q4_k"
       --tensor-type "blk\\..*\\.(ffn_gate|ffn_up|ffn_down)\\.weight=iq4_nl"
       --tensor-type "blk\\..*\\.ffn_down_exps\\.weight=q2_0"
       --target-size "${TARGET_SIZE}"
