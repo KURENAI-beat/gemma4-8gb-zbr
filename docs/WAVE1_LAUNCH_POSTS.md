@@ -16,7 +16,7 @@ We wanted to run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8) and **Gem
 
 ### TL;DR — Honest Scope & OS Caveat First
 - **Verified on Linux (`Bazzite`, `~0.42–0.55 GiB` OS idle VRAM) with `-ub 64`:**
-  - **`26B-A4B ThinkA-6600M` (`6.4435 GiB`):** `16K q8_0` setting peaks at **`7,549–7,589 MiB` GPU-wide (`nvidia-smi memory.used`, `Offload=0`)**, **`94.05 ± 1.21 tok/s` (`llama-bench tg128`, performance profile)** / **`~88 tok/s` real streaming (`365 tok / 4.16 s`, TTFT `0.05 s`)**, Ollama `num_ctx 16384` `6,853 MiB`.
+  - **`26B-A4B ThinkA-6600M` (`6.4435 GiB`):** `16K q8_0` setting peaks at **`7,549–7,589 MiB` GPU-wide (`nvidia-smi memory.used`, `Offload=0`)**, **`94.05 ± 1.21 tok/s` (`llama-bench tg128`, performance profile)** / **`~88 tok/s` real streaming (`365 tok / 4.16 s`, TTFT `0.05 s`)**, Ollama `num_ctx 16384` `6,853 MiB`. **Near-16K actual prompt fill verified:** `14,001` real input tokens -> `1,158.37 tok/s` prefill, **`73.87 tok/s`** gen at ~14K fill, **`7,508 MiB`** GPU-wide peak (`Offload=0`), exact needle retrieval (`ZBR-4060-14K-PASS`), zero OOM/loop.
   - **`12B-QAT Q4_K_M` (`6.4745 GiB`):** `16K q8_0` setting peaks at **`7,712 MiB` (`Offload=0`, `31.5 tok/s`)**, Ollama `16K` `6,788 MiB`.
 - **Windows 11 8GB (`1.0–1.5 GiB` WDDM baseline) is NOT yet real-silicon tested:** `16K q8_0` will likely spill into system RAM on Windows. Suggested starting settings for Windows 8GB (unverified): **`8K q8_0` or `8K–16K q4_0` + `-ub 64`**.
 - **26B vs 12B Honest Trade-off (External Benchmarks):** We do **not** claim 2.18 bpw 26B matches 15.6 GiB Q4 quality. On `HumanEval FULL (N=164)`, 26B ThinkA drops **`-15.2 pp`** vs `26B Q4_K_M` (`89.6% -> 74.4%`) and sits **`-4.9 pp`** below `12B-QAT` (`79.3%`). Use **`12B-QAT` for coding/precision** and **`26B ThinkA` for `3×` faster MoE inference**.
@@ -51,7 +51,7 @@ Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean 
 ## 2. X (Twitter) Thread (Japanese)
 
 **Tweet 1 (Hook + Real-Silicon Video):**
-> RTX 4060 Laptop（8GB VRAM）実機で、無改造の標準 `llama.cpp` を使って **Gemma-4-26B-A4B（6.44 GiB）** を GPU 全層常駐・16K q8_0 設定・**約 94 tok/s（tg128 / 実ストリーミング約 88 tok/s）**で動かしました。
+> RTX 4060 Laptop（8GB VRAM）実機で、無改造の標準 `llama.cpp` を使って **Gemma-4-26B-A4B（6.44 GiB）** を GPU 全層常駐・16K q8_0（**14,001 tok 実投入でも 7,508 MiB / 73.9 tok/s・Needle 正答**）・**約 94 tok/s（tg128 / 実ストリーミング約 88 tok/s）**で動かしました。
 >
 > 外部ベンチ（GSM8K / HumanEval 全164問）・Clean版・12B-QAT版・`llama.cpp` 上流向け `Q2_0` 4-way 検証まで全部公開します🧵
 > *(※ Linux 8GB + `-ub 64` 実測。Windows 11 8GB は未実測のため 8K q8_0 / 16K q4_0 推奨候補)*
