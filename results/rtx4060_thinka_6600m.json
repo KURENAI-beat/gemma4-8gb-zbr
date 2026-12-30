@@ -1,0 +1,88 @@
+{
+ "model": "Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf",
+ "size_bytes": 6918628800,
+ "sha256": "90b9fb84f19346410a9f867d8dc13972fa399b3eb061b8e7851d2dce76c91dce",
+ "device": "RTX 4060 Laptop 8188MiB (Dell G15 / bazzite)",
+ "conditions": {
+  "baseline_mib": 463,
+  "platform_profile": "quiet",
+  "tuned": "powersave-bazzite",
+  "auto_powersave": "inactive",
+  "ubatch": 64,
+  "flash_attn": "on",
+  "llama_cpp": "b13559",
+  "note": "quiet/powersave condition (reboot reset); speeds are 45W-class, performance profile expected higher"
+ },
+ "sweep": {
+  "16384:q8_0": {
+   "peak_mib": 7589,
+   "completion_peak_mib": 7589,
+   "bench_peak_mib": 7331,
+   "rc": 0,
+   "bench_rc": 0,
+   "pp512": 1199.963749,
+   "tg128": 84.178737,
+   "completion_tg": 60.89,
+   "oom": false
+  },
+  "12288:q8_0": {
+   "peak_mib": 7539,
+   "completion_peak_mib": 7539,
+   "bench_peak_mib": 7331,
+   "rc": 0,
+   "bench_rc": 0,
+   "pp512": 1068.422142,
+   "tg128": 78.358407,
+   "completion_tg": 60.73,
+   "oom": false
+  },
+  "8192:q8_0": {
+   "peak_mib": 7497,
+   "completion_peak_mib": 7497,
+   "bench_peak_mib": 7331,
+   "rc": 0,
+   "bench_rc": 0,
+   "pp512": 1156.585041,
+   "tg128": 78.010522,
+   "completion_tg": 60.17,
+   "oom": false
+  },
+  "16384:q4_0": {
+   "peak_mib": 7447,
+   "completion_peak_mib": 7447,
+   "bench_peak_mib": 7305,
+   "rc": 0,
+   "bench_rc": 0,
+   "pp512": 1126.487588,
+   "tg128": 79.092886,
+   "completion_tg": 60.54,
+   "oom": false
+  }
+ },
+ "thinking_smoke": {
+  "arith_704": {
+   "closed": true,
+   "704_div_256": "quotient 2 correct, remainder 188 WRONG (correct 192), consistent across seeds 1/2/3/42/100",
+   "704_div_64": "quotient 11 remainder 0 correct"
+  },
+  "japanese_closed": true,
+  "python_closed": true,
+  "japanese_text": "<channel|>海ごみ問題に対し、学生プロジェクトとして取り組める具体的なアクションを3つ挙げます。\n\n1.  **マイクロプラスチックの調査とデータ収集**\n    *   海岸や河川でプラスチックごみを回収し、種類や量、成分を分類して記録する活動です。「どこに、何が、どれくらいあるのか」という現状のデータを集積することから始めます。\n\n2.  **プラスチック代替品のプロモーション・啓発**\n    *   使い捨てプラスチックを減らすための代替案（エコバッグや生分解性素材など）を提案し、学内や地域社会に広める活動です。製品の普及だけでなく、「なぜ今それが必要か」という理論的な根拠もセットで提示します。\n\n3.  **ごみ回収システムのデザイン・実験**\n    *   プラスチックが海へ流出するのを防ぐ仕組み（例：川のゴミ取り装置や、効率的な回収ルートの設計など）を考案・検証する活動です。技術的なアプローチや、社会的な運用ルールを提案します。<turn|> [end of text]\n\n\n",
+  "python_text": "<channel|>以下のコードで実現できます。\n\n```python\ndef remove_duplicates(lst):\n    seen = set()\n    result = []\n    for item in lst:\n        if item not in seen:\n            result.append(item)\n            seen.add(item)\n    return result\n\n# テスト用\ndata = [1, 2, 3, 1, 4, 2, 5]\nprint(remove_duplicates(data))  # [1, 2, 3, 4, 5]\n```\n\n**解説:**\n`set` を使って既知の要素を記録しながら、リストを一度だけループすることで、順序を保ったまま重複を排除しています。<turn|> [end of text]\n\n\n",
+  "arith_text": "<channel|>それぞれの計算結果は以下の通りです。\n\n* **704 ÷ 256**\n  * 商：**2**\n  * 余り：**188**\n\n* **704 ÷ 64**\n  * 商：**11**\n  * 余り：**0**<turn|> [end of text]\n\n\n"
+ },
+ "tool_call": {
+  "ok": 8,
+  "total": 8
+ },
+ "ollama": {
+  "8192": {
+   "rc": 0,
+   "peak_mib": 6853
+  },
+  "16384": {
+   "rc": 0,
+   "peak_mib": 6853
+  }
+ }
+}
