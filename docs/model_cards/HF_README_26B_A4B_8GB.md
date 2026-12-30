@@ -41,8 +41,8 @@ This release uses three audited, stock-compatible fixes:
    `704 % 64 == 0` cleanly maps `ffn_down_exps` to `2.25 bpw` `Q2_0` with native CUDA `vec_dot_q2_0_q8_1` / `mmq_load_tiles_q2_0` kernels (both source-verified for signed FP16 `d`). Upstream `quantize_row_q2_0_ref` uses `d = amax` (designed for ternary QAT models) and ignores `imatrix`; our Pass 0 re-encodes `Q2_0` blocks in-place (`+0 Byte`) using 12-seed signed-`d` 4-level `imatrix`-weighted ALS (on iid Gaussian synthetic weights, cutting unweighted NMSE by `-76.01%` and `imatrix`-weighted NMSE by `-79.91%`; real-model holdout KLD is reported in the table below once measured).
 2. **Tikhonov-Regularized Oblique Similarity Projection (Stage 1 Abliteration):**
    Gemma 4 applies learned-gain `RMSNorm` *after* `o_proj` / `down_proj` before residual addition. Our oblique similarity projection reduces post-RMSNorm orthogonal `S_prot` crosstalk compared to symmetric gain projection (roughly ~5× lower post-RMSNorm in synthetic tests, with a ~2.8× weight-norm trade-off on small-`|g|` rows) while strictly excluding routed `experts.*`, `router.*`, and tied `token_embd.weight` (**never untied**).
-3. **Measured `--dkl-probe` Sensitivity Allocation (`STAGE4_MODE=q2_0_only`, No Post-ALS Scale Refit):**
-   Released weights apply **Pass 0 `Signed-Q2_0` `imatrix` ALS only** (`+0 Byte` in-place re-encoding of `ffn_down_exps`) on top of Stage 2–3 `--dkl-probe` measured quantization.
+3. **4-Pillar `imatrix` Sensitivity Allocation (`--target-scoring estimated` + Explicit Tensor Pins, `STAGE4_MODE=q2_0_only`, No Post-ALS Scale Refit):**
+   Released weights apply **Pass 0 `Signed-Q2_0` `imatrix` ALS only** (`+0 Byte` in-place re-encoding of `ffn_down_exps`) on top of Stage 2–3 4-pillar `imatrix` sensitivity estimation (`295` tensors / `108.6 MB`) plus explicit layer/tensor pins (`--dkl-probe` was skipped on L4 due to 19/30-layer CPU offload runtime limits).
 
 > **Ablation Note (Why Post-ALS Scale Refit Is Disabled):** In our 3-way split E2B proxy ablation (`results/e2b_gate_report.md`, Run 3 `72a74d1`), adding per-row L2 post-ALS scale refit reduced local validation MSE by `-21.93%` (`C4_q2only`), yet **worsened** untouched holdout next-token KLD under Gemma 4's post-RMSNorm residual branches (`+2.83%` for `q2_down_only`, `+11.11%` for `<=3.5 bpw` full refit) with no tool-call gain. We therefore ship the KLD-best Pass 0 `Signed-Q2_0` ALS weights (`STAGE4_MODE=q2_0_only`). The gradient-free Ridge / $2K \times 2K$ NNLS refitter remains available in the repo as an opt-in research tool.
 
@@ -56,8 +56,8 @@ All files contain **strictly standard GGML tensor types only** (no `PQ2_0`, `F8_
 
 | File | Target Size | Target GPU / Memory Tier | Notes |
 | :--- | :---: | :---: | :--- |
-| `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | **`6.1718 GiB`** (`6,626,955,968 B`) | **8GB Laptop VRAM (16k `q8_0` headroom)** | **Strict 8GB VRAM fit (`7,468 MiB` L4 @ 16k `q8_0`, `125.2 tok/s`):** `blk.9..20` routed `gate_up` in `IQ1_M`, `ffn_down_exps` in `Signed-Q2_0` (`-74.96%` MSE), Direct `9/10`, Refusal `0%`; trades off `<\|tool_call>` (`1/8`) and `think` (`0/10`) |
-| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | **`6.6797 GiB`** (`7,172,225,088 B`) | **8GB VRAM (`ctx 4096` / headless) or 10–12GB VRAM** | **Balanced 8GB Hero (`113.59 tok/s` L4 / `104.2 tok/s` RTX 4060):** `8/8` `<\|tool_call>`, `9/10` Direct, `0%` Refusal, `mean_kld=0.949`; needs `-ub 64` + `ctx 4096 q4_0` on desktop Bazzite (`554 MiB` OS base) |
+| `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` | **`6.6797 GiB`** (`7,172,225,088 B`) | **8GB VRAM (Ollama `8K` / `ctx 4096`) or 10–12GB VRAM** | **Primary Recommended Hero (`113.59 tok/s` L4 / `104.2 tok/s` RTX 4060):** **`8/8` `<\|tool_call>`**, `9/10` Direct, `0%` Refusal, `mean_kld=0.949`, `Signed-Q2_0` ALS (`-74.96%` MSE) |
+| `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | **`6.1718 GiB`** (`6,626,955,968 B`) | **8GB Laptop VRAM (`16K q8_0` desktop chat/RP only)** | **Ultra-compact sub-variant (`7,468 MiB` L4 @ `16K q8_0`, `125.2 tok/s`):** `blk.9..20` routed `gate_up` in `IQ1_M`, Direct `9/10`, Refusal `0%`; **trades off `<\|tool_call>` (`1/8`) and `think` (`0/10`)** — use `6.68 GiB` if you need tool calling |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | **`12.3742 GiB`** (`13,286,748,096 B`) | **16GB VRAM** (RTX 4060 Ti 16GB / Mac 16GB) | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | **`15.6425 GiB`** (`16,796,030,400 B`) | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; balanced high-precision companion (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` *(pending public-repo upload)* | **24GB VRAM** (RTX 3090 / 4090) | High-precision desktop GPU build (deferred past HF free private storage cap) |
@@ -135,25 +135,29 @@ with open(p, 'rb') as f:
 
 > **Important 8GB VRAM Flag:** Always pass **`-ub 64`** (stock `-ub 512` wastes ~533 MiB compute buffer and OOMs on 8GB laptop GPUs).
 
-### `llama.cpp` (Direct / Instant Mode Recommended)
+### `llama.cpp` — Primary Hero (`6.68 GiB`, Tool Call `8/8`, Direct/Instant Mode)
 
 ```bash
+# Verified safe 8GB desktop flags (Dell G15 RTX 4060 Laptop / 554 MiB OS baseline)
 llama-server \
-  -m Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf \
+  -m Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf \
   -ngl 99 \
   --flash-attn on \
   -ub 64 \
-  -c 16384 \
-  -ctk q8_0 -ctv q8_0 \
-  --jinja
+  -c 4096 \
+  -ctk q4_0 -ctv q4_0 \
+  --jinja \
+  --reasoning-budget 0
 ```
 
-### Ollama (`v0.40.26+`)
+> **Optional Ultra-Compact 16K Chat/RP Sub-Variant (No Tool Calling):** For `16K q8_0` desktop residency on 8GB VRAM (`7,468 MiB` L4, `125.2 tok/s`, `<|tool_call>` `1/8`), swap `-m` to `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` with `-ub 64 -c 16384 -ctk q8_0 -ctv q8_0 --reasoning-budget 0`.
+
+### Ollama (`v0.40.22+` — Verified `6,854 MiB` Peak on RTX 4060 8GB)
 
 ```bash
 cat <<'EOF' > Modelfile
 FROM ./Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf
-PARAMETER num_ctx 16384
+PARAMETER num_ctx 8192
 EOF
 ollama create gemma4-26b-8gb-zbr -f Modelfile
 ollama run gemma4-26b-8gb-zbr
@@ -164,8 +168,8 @@ ollama run gemma4-26b-8gb-zbr
 Load `Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf` with:
 - GPU Offload: **Max / All layers** (`-ngl 99`)
 - Flash Attention: **ON**
-- KV Cache Quantization (`K` / `V`): **`Q8_0`**
-- Context Length: **`16384`**
+- KV Cache Quantization (`K` / `V`): **`Q4_0`**
+- Context Length: **`4096`** (up to **`8192`** on headless/low-OS-VRAM systems; use `6.17 GiB Strict` for `16384` chat/RP without tool calls)
 
 ---
 

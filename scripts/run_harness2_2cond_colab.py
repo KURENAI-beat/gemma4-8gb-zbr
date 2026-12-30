@@ -128,6 +128,7 @@ def start_llama_server(
     ctx_size: int = 8192,
     kv_type: str = "q8_0",
     n_gpu_layers: int = 99,
+    reasoning_budget: int = 0,
 ) -> subprocess.Popen[bytes]:
     if not server_bin.is_file():
         raise FileNotFoundError(f"llama-server binary not found: {server_bin}")
@@ -162,7 +163,12 @@ def start_llama_server(
         "--alias",
         alias,
     ]
-    print(f"[server:{port}] Starting {alias} ({model_path.name}, -ngl {n_gpu_layers})", flush=True)
+    if reasoning_budget >= 0:
+        cmd.extend(["--reasoning-budget", str(reasoning_budget)])
+    print(
+        f"[server:{port}] Starting {alias} ({model_path.name}, -ngl {n_gpu_layers}, reasoning_budget={reasoning_budget})",
+        flush=True,
+    )
     proc = subprocess.Popen(cmd, stdout=log_fh, stderr=subprocess.STDOUT)
     proc._log_fh = log_fh  # type: ignore[attr-defined]
     proc._log_path = log_path  # type: ignore[attr-defined]
@@ -309,7 +315,8 @@ def build_ablation_markdown(payload: dict[str, Any]) -> str:
         f"- **Offload:** `ngl_26b={ngl_26b}`, `ngl_12b={ngl_12b}`{offload_note}",
         f"- **Settings:** `k={meta.get('k', 1)}`, `mode={meta.get('mode', 'sequential')}`, "
         f"`max_turns={meta.get('max_turns', 5)}`, `max_tokens={meta.get('max_tokens', 1024)}`, "
-        f"`max_context_chars={meta.get('max_context_chars', 14000)}`, `ctx={meta.get('ctx_size', 8192)}` (`{meta.get('kv_type', 'q8_0')}`), `serial_queue=True`",
+        f"`max_context_chars={meta.get('max_context_chars', 14000)}`, `ctx={meta.get('ctx_size', 8192)}` (`{meta.get('kv_type', 'q8_0')}`), "
+        f"`reasoning_budget={meta.get('reasoning_budget', -1)}`, `disable_thinking={meta.get('disable_thinking', False)}`, `serial_queue=True`",
         "",
         "## Summary (Before vs After Harness² Propose–Probe–Compose)",
         "",
@@ -387,6 +394,7 @@ def run_condition(
     max_turns: int,
     max_tokens: int,
     max_context_chars: int,
+    disable_thinking: bool = True,
     export_harness: Path | None = None,
 ) -> dict[str, Any]:
     if run_out_dir.exists():
@@ -420,6 +428,8 @@ def run_condition(
         "--max-context-chars",
         str(max_context_chars),
     ]
+    if disable_thinking:
+        cmd.append("--disable-thinking")
     if export_harness is not None:
         cmd.extend(["--export-harness", str(export_harness)])
 
@@ -522,6 +532,8 @@ def run_self_test() -> int:
             "max_context_chars": 14000,
             "ctx_size": 8192,
             "kv_type": "q8_0",
+            "reasoning_budget": 0,
+            "disable_thinking": True,
             "ngl_26b": 99,
             "ngl_12b": 44,
         },
@@ -531,6 +543,7 @@ def run_self_test() -> int:
     md = build_ablation_markdown(payload)
     assert "`self_26b`" in md and "`distilled_12b_to_26b`" in md
     assert "ngl_12b=44" in md and "partial CPU offload" in md
+    assert "reasoning_budget=0" in md and "disable_thinking=True" in md
     assert "| `arith_704` | FAIL → FAIL | FAIL → PASS |" in md
     assert "60.0%" in md and "70.0%" in md
     with tempfile.TemporaryDirectory() as tmp:
@@ -571,6 +584,17 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--drive-backup-dir", type=Path, default=DEFAULT_DRIVE_BACKUP_DIR)
     p.add_argument("--k", type=int, default=1)
     p.add_argument("--mode", default="sequential", choices=("sequential", "parallel", "both"))
+    p.add_argument(
+        "--reasoning-budget",
+        type=int,
+        default=0,
+        help="Passed to llama-server --reasoning-budget (0 = disable thinking channel; -1 = omit flag).",
+    )
+    p.add_argument(
+        "--enable-thinking",
+        action="store_true",
+        help="Leave thinking enabled (default OFF via --disable-thinking so Editors do not truncate at max_tokens).",
+    )
     p.add_argument("--max-turns", type=int, default=5)
     p.add_argument("--max-tokens", type=int, default=1024)
     p.add_argument("--max-context-chars", type=int, default=14000)
@@ -596,6 +620,7 @@ def main() -> int:
         flush=True,
     )
 
+    disable_thinking = not bool(args.enable_thinking)
     proc_26b: subprocess.Popen[bytes] | None = None
     proc_12b: subprocess.Popen[bytes] | None = None
     try:
@@ -608,6 +633,7 @@ def main() -> int:
             ctx_size=args.ctx_size,
             kv_type=args.kv_type,
             n_gpu_layers=args.ngl_26b,
+            reasoning_budget=args.reasoning_budget,
         )
         wait_for_server(args.port_26b, proc_26b, timeout_s=args.server_timeout)
         print(f"[gpu] 26B-only live: {_query_nvidia_smi()}", flush=True)
@@ -646,6 +672,7 @@ def main() -> int:
                 max_turns=args.max_turns,
                 max_tokens=args.max_tokens,
                 max_context_chars=args.max_context_chars,
+                disable_thinking=disable_thinking,
                 export_harness=None,
             )
 
@@ -658,6 +685,7 @@ def main() -> int:
             ctx_size=args.ctx_size,
             kv_type=args.kv_type,
             n_gpu_layers=ngl_12b,
+            reasoning_budget=args.reasoning_budget,
         )
         wait_for_server(args.port_12b, proc_12b, timeout_s=args.server_timeout)
 
@@ -677,6 +705,7 @@ def main() -> int:
             max_turns=args.max_turns,
             max_tokens=args.max_tokens,
             max_context_chars=args.max_context_chars,
+            disable_thinking=disable_thinking,
             export_harness=bundle_dir,
         )
 
@@ -694,6 +723,8 @@ def main() -> int:
                 "max_context_chars": args.max_context_chars,
                 "ctx_size": args.ctx_size,
                 "kv_type": args.kv_type,
+                "reasoning_budget": args.reasoning_budget,
+                "disable_thinking": disable_thinking,
                 "serial_queue": True,
             },
             "gpu_dual_server_vram": vram,

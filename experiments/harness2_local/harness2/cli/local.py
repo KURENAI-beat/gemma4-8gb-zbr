@@ -151,6 +151,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         tasks = tasks[: args.max_tasks]
 
     serial_queue = not bool(args.no_serial_queue)
+    extra_body = {"chat_template_kwargs": {"enable_thinking": False}} if args.disable_thinking else {}
     exec_client = OpenAICompatibleClient(
         OpenAICompatibleConfig(
             exec_url,
@@ -159,6 +160,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             temperature=args.executor_temp,
             max_tokens=args.max_tokens,
             serial_queue=serial_queue,
+            extra_body=extra_body,
         )
     )
     ed_client = OpenAICompatibleClient(
@@ -169,6 +171,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             temperature=args.editor_temp,
             max_tokens=args.max_tokens,
             serial_queue=serial_queue,
+            extra_body=extra_body,
         )
     )
 
@@ -222,6 +225,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         "editor_model": ed_model,
         "k": args.k,
         "mode": args.mode,
+        "disable_thinking": bool(args.disable_thinking),
         "done": total_done,
         "failed": total_failed,
         "execution_count": adapter.execution_count,
@@ -285,6 +289,11 @@ def main(argv: list[str] | None = None) -> int:
     p_run.add_argument("--editor-temp", type=float, default=0.2)
     p_run.add_argument("--seed-harness", type=Path, default=None)
     p_run.add_argument("--export-harness", type=Path, default=None)
+    p_run.add_argument(
+        "--disable-thinking",
+        action="store_true",
+        help="Send chat_template_kwargs.enable_thinking=False so thinking models (e.g. Gemma 4) do not exhaust max_tokens inside thought channels.",
+    )
     p_run.add_argument(
         "--no-serial-queue",
         action="store_true",
