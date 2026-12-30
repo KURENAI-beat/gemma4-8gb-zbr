@@ -23,6 +23,9 @@
 # =============================================================================
 set -euo pipefail
 
+export PATH="/usr/local/cuda/bin:${HOME}/.local/bin:${PATH}"
+export LD_LIBRARY_PATH="/usr/local/cuda/lib64:${LD_LIBRARY_PATH:-}"
+
 cleanup_secrets() {
   rm -f "${HOME}/.hf_env" "${HOME}/.hf_env.bak"
 }
@@ -84,8 +87,12 @@ build_tree() {
   local dir="$1"
   shift
   local targets=("$@")
+  if [[ -f "${dir}/build/CMakeCache.txt" && ! -x "${dir}/build/bin/llama-quantize" ]]; then
+    rm -rf "${dir}/build"
+  fi
   cmake -S "${dir}" -B "${dir}/build" \
     -DGGML_CUDA=ON \
+    -DCMAKE_CUDA_COMPILER=/usr/local/cuda/bin/nvcc \
     -DCMAKE_CUDA_ARCHITECTURES=89 \
     -DGGML_CUDA_FA_ALL_QUANTS=OFF \
     -DCMAKE_BUILD_TYPE=Release >/dev/null
