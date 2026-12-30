@@ -58,7 +58,7 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq build-essential cmake libcurl4-openssl-dev git python3-pip >/dev/null
 
 # Fix known PyTorch DLVM torchaudio ABI mismatch & old jinja2
-python3 -m pip uninstall -y torchaudio >/dev/null 2>&1 || true
+sudo python3 -m pip uninstall -y torchaudio >/dev/null 2>&1 || sudo rm -rf /usr/local/lib/python3.*/dist-packages/torchaudio* || true
 python3 -m pip install -q -U "jinja2>=3.1.6" transformers accelerate safetensors sentencepiece huggingface_hub numpy
 
 # Clone & build native sm_89 llama.cpp if not already built
