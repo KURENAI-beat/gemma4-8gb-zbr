@@ -77,8 +77,29 @@ case "${TARGET}" in
     DEFAULT_STAGE4_MODE="q2_0_only"
     DEFAULT_PROBE_CHUNKS=8
     ;;
+  26b_moe_think8gb)
+    HF_MODEL="google/gemma-4-26B-A4B-it-qat-q4_0-unquantized"
+    TARGET_SIZE="${TARGET_SIZE:-6600M}"
+    OUT_STEM="Gemma-4-26B-A4B-Uncensored-8GB-Think-Q2_0"
+    IMATRIX_SOURCE_TARGET="26b_moe"
+    # Thinking-ON & Tool-Call rescue recipe (docs/26B_THINKING_ROOT_CAUSE_2026-12-30.md):
+    #   diagnose_26b_thinking.json proved Stage 1 is innocent (Q4_K_M scored 10/10 closure & 6/6 numeric!).
+    #   Root cause: --target-scoring estimated crushed always-active attn_q/k/v/o (1.11B) & shared ffn_gate/up
+    #   into IQ1_M / IQ2_XXS. Pinning attn_* -> Q4_K and shared ffn_* -> IQ4_NL costs only ~+0.35-0.38 GiB.
+    #   Override TARGET_SIZE=6600M (~6.45 GiB 16K sweet spot) or TARGET_SIZE=6840M (~6.68 GiB Hero budget).
+    QUANT_ARGS=(
+      --token-embedding-type iq4_xs
+      --tensor-type "blk\\..*\\.attn_.*\\.weight=q4_k"
+      --tensor-type "blk\\..*\\.(ffn_gate|ffn_up|ffn_down)\\.weight=iq4_nl"
+      --tensor-type "blk\\..*\\.ffn_down_exps\\.weight=q2_0"
+      --target-size "${TARGET_SIZE}"
+      --target-scoring estimated
+    )
+    DEFAULT_STAGE4_MODE="q2_0_only"
+    DEFAULT_PROBE_CHUNKS=8
+    ;;
   *)
-    echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe | 26b_moe_strict8gb)" >&2
+    echo "Unknown target: ${TARGET} (expected e2b_proxy | 12b_qat | 26b_moe | 26b_moe_strict8gb | 26b_moe_think8gb)" >&2
     exit 1
     ;;
 esac

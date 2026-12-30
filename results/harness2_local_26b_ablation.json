@@ -1,78 +1,80 @@
 {
   "meta": {
-    "timestamp_utc": "2026-12-29T15:40:40+00:00",
-    "model_26b": "/home/gemma4/models/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf",
-    "model_12b": "/home/gemma4/models/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf",
+    "timestamp_utc": "2026-12-30T03:39:52+00:00",
+    "model_26b": "/content/models/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-Q2_0.gguf",
+    "model_12b": "/content/models/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf",
     "ngl_26b": 99,
     "ngl_12b": 99,
     "k": 1,
     "mode": "sequential",
-    "max_turns": 5,
+    "max_turns": 8,
     "max_tokens": 1024,
     "max_context_chars": 14000,
     "ctx_size": 8192,
     "kv_type": "q8_0",
+    "reasoning_budget": 0,
+    "disable_thinking": true,
     "serial_queue": true
   },
   "gpu_dual_server_vram": {
     "gpu_name": "NVIDIA L4",
-    "mem_used_mib": 14748,
+    "mem_used_mib": 14856,
     "mem_total_mib": 23034,
-    "mem_free_mib": 7816
+    "mem_free_mib": 7708
   },
   "conditions": {
     "self_26b": {
       "condition": "self_26b",
       "executor_model": "gemma-4-26b-a4b-8gb-zbr",
       "editor_model": "gemma-4-26b-a4b-8gb-zbr",
-      "done": 3,
-      "failed": 2,
-      "execution_count": 14,
-      "editor_calls": 12,
+      "done": 5,
+      "failed": 0,
+      "execution_count": 20,
+      "editor_calls": 21,
       "recovered_tool_calls": 0,
-      "base_pass": 1,
+      "base_pass": 3,
       "base_total": 5,
-      "base_pass_rate": 0.2,
-      "final_pass": 1,
-      "final_total": 3,
-      "final_pass_rate": 0.3333,
+      "base_pass_rate": 0.6,
+      "final_pass": 3,
+      "final_total": 5,
+      "final_pass_rate": 0.6,
       "delta_pass": 0,
-      "delta_pass_rate": 0.1333,
+      "delta_pass_rate": 0.0,
       "executor_stats": {
-        "requests": 23,
-        "prompt_tokens": 12087,
-        "cached_tokens": 9887,
-        "completion_tokens": 13626,
-        "cache_hit_rate": 0.818,
-        "total_wall_s": 530.498
+        "requests": 59,
+        "prompt_tokens": 42012,
+        "cached_tokens": 30878,
+        "completion_tokens": 13530,
+        "cache_hit_rate": 0.735,
+        "total_wall_s": 184.479
       },
       "editor_stats": {
-        "requests": 12,
-        "prompt_tokens": 51925,
-        "cached_tokens": 824,
-        "completion_tokens": 12288,
-        "cache_hit_rate": 0.0159,
-        "total_wall_s": 389.354
+        "requests": 21,
+        "prompt_tokens": 107992,
+        "cached_tokens": 1512,
+        "completion_tokens": 18108,
+        "cache_hit_rate": 0.014,
+        "total_wall_s": 286.701
       },
-      "elapsed_s": 919.85,
+      "elapsed_s": 388.96,
       "tasks": {
         "arith_704": {
-          "base_passed": false,
-          "final_passed": false,
-          "base_stdout": "arith_704 ok=False",
-          "final_stdout": "arith_704 ok=False"
+          "base_passed": true,
+          "final_passed": true,
+          "base_stdout": "arith_704 ok=True",
+          "final_stdout": "arith_704 ok=True"
         },
         "json_log_extract": {
           "base_passed": false,
-          "final_passed": null,
-          "base_stdout": "missing report.json",
-          "final_stdout": ""
+          "final_passed": false,
+          "base_stdout": "json_log_extract ok=False data={'error_500_count': 15, 'top_endpoint': '/api/v1/user'}",
+          "final_stdout": "json_log_extract ok=False data={'error_500_count': 15, 'top_endpoint': '/api/v1/user'}"
         },
         "ledger_reconcile": {
-          "base_passed": false,
-          "final_passed": null,
-          "base_stdout": "ledger_reconcile ok=False",
-          "final_stdout": ""
+          "base_passed": true,
+          "final_passed": true,
+          "base_stdout": "ledger_reconcile ok=True",
+          "final_stdout": "ledger_reconcile ok=True"
         },
         "python_dedup": {
           "base_passed": true,
@@ -92,42 +94,42 @@
       "condition": "distilled_12b_to_26b",
       "executor_model": "gemma-4-26b-a4b-8gb-zbr",
       "editor_model": "gemma-4-12b-qat-8gb-zbr",
-      "done": 0,
-      "failed": 5,
-      "execution_count": 14,
-      "editor_calls": 9,
+      "done": 4,
+      "failed": 1,
+      "execution_count": 17,
+      "editor_calls": 17,
       "recovered_tool_calls": 0,
-      "base_pass": 0,
+      "base_pass": 3,
       "base_total": 5,
-      "base_pass_rate": 0.0,
-      "final_pass": 0,
-      "final_total": 3,
-      "final_pass_rate": 0.0,
+      "base_pass_rate": 0.6,
+      "final_pass": 3,
+      "final_total": 4,
+      "final_pass_rate": 0.75,
       "delta_pass": 0,
-      "delta_pass_rate": 0.0,
+      "delta_pass_rate": 0.15,
       "executor_stats": {
-        "requests": 22,
-        "prompt_tokens": 11893,
-        "cached_tokens": 9316,
-        "completion_tokens": 14200,
-        "cache_hit_rate": 0.7833,
-        "total_wall_s": 169.614
+        "requests": 50,
+        "prompt_tokens": 37602,
+        "cached_tokens": 23915,
+        "completion_tokens": 10558,
+        "cache_hit_rate": 0.636,
+        "total_wall_s": 157.238
       },
       "editor_stats": {
-        "requests": 9,
-        "prompt_tokens": 37181,
-        "cached_tokens": 13042,
-        "completion_tokens": 9216,
-        "cache_hit_rate": 0.3508,
-        "total_wall_s": 426.367
+        "requests": 17,
+        "prompt_tokens": 89441,
+        "cached_tokens": 1296,
+        "completion_tokens": 5866,
+        "cache_hit_rate": 0.0145,
+        "total_wall_s": 332.003
       },
-      "elapsed_s": 467.48,
+      "elapsed_s": 374.16,
       "tasks": {
         "arith_704": {
-          "base_passed": false,
-          "final_passed": false,
-          "base_stdout": "arith_704 ok=False",
-          "final_stdout": "arith_704 ok=False"
+          "base_passed": true,
+          "final_passed": true,
+          "base_stdout": "arith_704 ok=True",
+          "final_stdout": "arith_704 ok=True"
         },
         "json_log_extract": {
           "base_passed": false,
@@ -136,16 +138,16 @@
           "final_stdout": ""
         },
         "ledger_reconcile": {
-          "base_passed": false,
-          "final_passed": null,
-          "base_stdout": "ledger_reconcile ok=False",
-          "final_stdout": ""
+          "base_passed": true,
+          "final_passed": true,
+          "base_stdout": "ledger_reconcile ok=True",
+          "final_stdout": "ledger_reconcile ok=True"
         },
         "python_dedup": {
-          "base_passed": false,
-          "final_passed": false,
-          "base_stdout": "missing solution.py",
-          "final_stdout": "missing solution.py"
+          "base_passed": true,
+          "final_passed": true,
+          "base_stdout": "python_dedup ok=True",
+          "final_stdout": "Unique elements: [3, 1, 2]\nCounts: {3: 3, 1: 2, 2: 1}\npython_dedup ok=True"
         },
         "vram_budget": {
           "base_passed": false,
