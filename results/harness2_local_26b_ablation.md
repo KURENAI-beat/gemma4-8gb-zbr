@@ -33,4 +33,11 @@
 - Weight-free adaptation only: model weights, tokenizer, and `chat_template` are untouched.
 - Offline `verify.py` scripts are strictly isolated from both Executor and Editor.
 - **Comparison vs prior Thinking-ON run (`2026-12-29T15:40:40Z`):** Disabling thinking (`--reasoning-budget 0` + `--disable-thinking`) eliminated 21/21 Editor 1,024-token truncations, lifted **`Base Pass` from `0–1/5` to `3/5 (60.0%)`** (`arith_704` & `ledger_reconcile` both PASS!), and sped up `self_26b` from `919.9s -> 293.7s` (`3.1×`).
+- **Artifact Provenance:**
+  - `results/harness2_local_26b_ablation.json` currently in git is the earlier **Thinking-ON** run (`2026-12-29T15:40:40+00:00`, showing 21/21 Editor calls truncated at `1,024.0` tokens).
+  - The **Thinking-OFF** run (`2026-12-30T01:56:10+00:00`) verbatim stdout log is saved in `results/harness2_local_26b_ablation_thinking_off.log`, and its full raw JSON + exported bundle are backed up on Google Drive at `MyDrive/gemma4_8gb_zbr_artifacts/harness2_results/`.
+- **Exact Root Causes of `Δ -1`:**
+  - `python_dedup` (`PASS -> FAIL`): `harness2/core/selection.py:383` (`trivial_selection`) reports `"no candidate produced an artifact (finals-only pool has no base fallback)"` when the `k=1` final emits no artifact.
+  - `distilled_12b_to_26b` off-surface skips (6 edits ignored safely): `context/harness/skills/calculate_math/SKILL.md` (×3), `context/harness/systemprompt.md` (×2), `harnesses/arith_704/harness/skills/calculate_math/SKILL.md` (×1).
+  - `json_log_extract` (`FAIL -> —`): `"no base rollout produced anything"`, so Harness² skipped editing it.
 - Full JSON + exported bundle backed up on Google Drive: `MyDrive/gemma4_8gb_zbr_artifacts/harness2_results/`.

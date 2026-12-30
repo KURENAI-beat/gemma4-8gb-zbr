@@ -1,0 +1,72 @@
+[gpu] 26B-only live: {'gpu_name': 'NVIDIA L4', 'mem_used_mib': 7462, 'mem_total_mib': 23034, 'mem_free_mib': 15102}
+
+========== Condition: self_26b ==========
+[run:self_26b] /usr/bin/python3 -u -m harness2.cli.local run --tasks examples/local_tasks --output /content/work_harness2_2cond/run_self_26b --executor-url http://127.0.0.1:18080/v1 --executor-model gemma-4-26b-a4b-8gb-zbr --editor-url http://127.0.0.1:18080/v1 --editor-model gemma-4-26b-a4b-8gb-zbr --k 1 --mode sequential --max-turns 5 --max-tokens 1024 --max-context-chars 14000 --disable-thinking
+  [dom1] auto-triggered skill(s): sum_skill
+  [accounting] 1/1 ok           ledger_reconcile
+  [coding] 1/1 partial      python_dedup  :: seq: selection failed: no candidate produced an artifact (finals-only pool has no base fallback)
+  [reasoning] 1/2 ok           arith_704
+  [reasoning] 2/2 ok           vram_budget
+  [structured] 1/1 base-failed  json_log_extract  :: no base rollout produced anything
+harness2-local: 3 done, 2 failed. Report: /content/work_harness2_2cond/run_self_26b/local_report.json
+[run:self_26b] done=3 failed=2 base=3/5 final=2/4 recovered_tc=0 exec_cache_hit=69.5% elapsed=293.7s (rc=1)
+[server:18081] Starting gemma-4-12b-qat-8gb-zbr (Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf, -ngl 99, reasoning_budget=0)
+[server:18081] Ready (models=['gemma-4-12b-qat-8gb-zbr'])
+[gpu] Both servers live: {'gpu_name': 'NVIDIA L4', 'mem_used_mib': 14856, 'mem_total_mib': 23034, 'mem_free_mib': 7708}
+
+========== Condition: distilled_12b_to_26b ==========
+[run:distilled_12b_to_26b] /usr/bin/python3 -u -m harness2.cli.local run --tasks examples/local_tasks --output /content/work_harness2_2cond/run_distilled_12b_to_26b --executor-url http://127.0.0.1:18080/v1 --executor-model gemma-4-26b-a4b-8gb-zbr --editor-url http://127.0.0.1:18081/v1 --editor-model gemma-4-12b-qat-8gb-zbr --k 1 --mode sequential --max-turns 5 --max-tokens 1024 --max-context-chars 14000 --disable-thinking --export-harness /content/gemma4-8gb-zbr/results/harness2_distilled_26b_bundle
+  [accounting] 1/1 ok           ledger_reconcile
+  [inv1] auto-triggered skill(s): dedup_and_count
+  [coding] 1/1 partial      python_dedup  :: seq: selection failed: no candidate produced an artifact (finals-only pool has no base fallback)
+  [dom1] auto-triggered skill(s): calculate_math
+  [inv1] auto-triggered skill(s): calculate_math
+    [editor-skip] ignoring off-surface path: 'context/harness/skills/calculate_math/SKILL.md'
+  [reasoning] 1/2 ok           arith_704
+    [editor-skip] ignoring off-surface path: 'context/harness/skills/calculate_math/SKILL.md'
+    [editor-skip] ignoring off-surface path: 'context/harness/systemprompt.md'
+    [editor-skip] ignoring off-surface path: 'harnesses/arith_704/harness/skills/calculate_math/SKILL.md'
+    [editor-skip] ignoring off-surface path: 'context/harness/skills/calculate_math/SKILL.md'
+    [editor-skip] ignoring off-surface path: 'context/harness/systemprompt.md'
+  [reasoning] 2/2 ok           vram_budget
+  [structured] 1/1 base-failed  json_log_extract  :: no base rollout produced anything
+Exported harness bundle -> /content/gemma4-8gb-zbr/results/harness2_distilled_26b_bundle
+harness2-local: 3 done, 2 failed. Report: /content/work_harness2_2cond/run_distilled_12b_to_26b/local_report.json
+[run:distilled_12b_to_26b] done=3 failed=2 base=3/5 final=2/4 recovered_tc=0 exec_cache_hit=68.3% elapsed=435.5s (rc=1)
+
+[done] Wrote /content/gemma4-8gb-zbr/results/harness2_local_26b_ablation.json
+[done] Wrote /content/gemma4-8gb-zbr/results/harness2_local_26b_ablation.md
+[done] Exported bundle -> /content/gemma4-8gb-zbr/results/harness2_distilled_26b_bundle
+[backup] Copied results & bundle -> /content/drive/MyDrive/gemma4_8gb_zbr_artifacts/harness2_results
+[cleanup] Stopping llama-server processes...
+
+===== RESULT MARKDOWN =====
+# Harness² Local 2-Condition Ablation (`Gemma-4-26B-A4B-8GB-ZBR-Q2_0`)
+
+- **Timestamp (UTC):** `2026-12-30T01:56:10+00:00`
+- **GPU:** `NVIDIA L4` (dual-server VRAM: `14856 / 23034 MiB`)
+- **Offload:** `ngl_26b=99`, `ngl_12b=99`
+- **Settings:** `k=1`, `mode=sequential`, `max_turns=5`, `max_tokens=1024`, `max_context_chars=14000`, `ctx=8192` (`q8_0`), `reasoning_budget=0`, `disable_thinking=True`, `serial_queue=True`
+
+## Summary (Before vs After Harness² Propose–Probe–Compose)
+
+| Condition | Executor → Editor | Base Pass | Final Pass | Δ Pass | Recovered Tool Calls | Exec Cache Hit | Editor Cache Hit | Wall (s) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| `self_26b` | `gemma-4-26b-a4b-8gb-zbr` → `gemma-4-26b-a4b-8gb-zbr` | 3/5 (60.0%) | 2/4 (50.0%) | **-1** | 0 | 69.5% | 1.5% | 293.7 |
+| `distilled_12b_to_26b` | `gemma-4-26b-a4b-8gb-zbr` → `gemma-4-12b-qat-8gb-zbr` | 3/5 (60.0%) | 2/4 (50.0%) | **-1** | 0 | 68.3% | 1.7% | 435.5 |
+
+## Per-Task Verifier Breakdown
+
+| Task | `self_26b` Base → Final | `distilled_12b_to_26b` Base → Final |
+| :--- | :---: | :---: |
+| `arith_704` | PASS → PASS | PASS → PASS |
+| `json_log_extract` | FAIL → — | FAIL → — |
+| `ledger_reconcile` | PASS → PASS | PASS → PASS |
+| `python_dedup` | PASS → FAIL | PASS → FAIL |
+| `vram_budget` | FAIL → FAIL | FAIL → FAIL |
+
+## Key Notes
+
+- Weight-free adaptation only: model weights, tokenizer, and `chat_template` are untouched.
+- Offline `verify.py` scripts are strictly isolated from both Executor and Editor.
+- Exported winning harness bundle (Condition B): `results/harness2_distilled_26b_bundle/`.
