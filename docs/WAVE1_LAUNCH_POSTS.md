@@ -39,7 +39,7 @@ We benchmarked 4 `Q2_0` encoders head-to-head on non-abliterated `26B-A4B` (`6.4
 - **`@saim-x / #34834` (6-seed RMS ALS + ternary-safe):** `610 s` | Mean KLD `1.1490` (`-37.6%`) | Top-1 `50.38%` | `CUDA0 85/85 OK`, `CPU 85/85 OK`
 - `ours` (12-seed `amax` ALS): `927 s` | Mean KLD `1.1529` (`P99 5.1731` lowest) | Top-1 `50.17%` | `CUDA0 85/85 OK`
 
-Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean KLD/PPL, we withdrew our duplicate PR and posted our 4-way real-model benchmark + `CUDA0` test results directly to Issue `#34834` / PR `#33935`.
+Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean KLD/PPL on this model, we are not opening a duplicate PR and are sharing our 4-way real-model benchmark + `CUDA0` test results directly on Issue `#34834` (cross-linking PR `#33935`). *(Note: update to past tense after posting.)*
 
 ### Links
 - **26B-A4B HF Repo (Clean + Uncensored + Q3/Q4/Q6/Q8):** `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF`
@@ -62,14 +62,14 @@ Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean 
 > - **`12B-QAT` (6.47 GiB, 31.5 tok/s):** GSM8K **`91%`** / HumanEval **`79.3%`**
 > - **`26B ThinkA` (6.44 GiB, 94.1 tok/s):** GSM8K **`87%` (Think512 `89%`)** / HumanEval **`74.4%`**
 >
-> 26B は Q4 対照より HumanEval で -15.2pt 落ちます。**精度・コード重視は 12B、3倍爆速の思考・チャットは 26B** と使い分けるのが現実解です。
+> 26B は Q4 対照より HumanEval で -15.2pt 落ちます。**精度・コード重視は 12B、`tg128` で約 3 倍高速な MoE 推論重視は 26B** と使い分けるのが現実解です。
 
 **Tweet 3 (Technical Why + Upstream Contribution):**
 > 鍵は2つ：
 > ① `ne[0]=704` の `ffn_down_exps` をパディングなしで標準 `Q2_0`（ブロック64）に格納
 > ② 常時活性の `attn_*`（Q4_K）と共有 `ffn_*`（IQ4_NL）を保護して Thinking 崩壊を解消
 >
-> 上流 `llama.cpp` 向け 4-way 比較では `PR #33935` と `@saim-x (#34834)` が自作 12-seed ALS より速く高精度だったため、重複 PR は出さず実モデル検証データ＋CUDA 85/85 通過ログを上流へ貢献しました。
+> 上流 `llama.cpp` 向け 4-way 比較では `PR #33935` と `@saim-x (#34834)` が自作 12-seed ALS より速く平均 KLD/PPL も優れていたため、重複 PR は出さず実モデル検証データ＋CUDA 85/85 通過ログを上流 Issue `#34834` へ共有します。（※投稿完了後に過去形へ）
 
 **Tweet 4 (Links):**
 > モデル（Clean版 & Uncensored版）と全再現スクリプト・生ログはこちら：

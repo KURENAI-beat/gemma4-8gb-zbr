@@ -24,7 +24,7 @@ tags:
 # Gemma-4-26B-A4B — 8GB VRAM Single-File GGUF (`ThinkA-6600M-Q2_0`, Clean & Uncensored)
 
 > **8GB VRAM OS & Runtime Disclosure (Read First):**
-> - **Linux 8GB (`~0.38–0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with **unmodified stock `llama.cpp b13559` and Ollama** — `ThinkA-6600M-Q2_0` (`6.4435 GiB`) runs `-c 16384` `q8_0` with **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`)**, **`94.1 tok/s` (`llama-bench tg128`, performance profile) / `~88 tok/s` real streaming (`365 tok / 4.16 s`, TTFT `0.05 s`)**, Ollama `num_ctx 16384` peak **`6,853 MiB`**, native `<|tool_call>` 8-prompt syntax check **`8/8`**, AND passes **actual `14,001`-token near-16K prompt fill (`1,158.37 tok/s` prefill, `73.87 tok/s` gen, `7,508 MiB` GPU-wide peak, `Offload=0`, exact needle retrieval `ZBR-4060-14K-PASS`, `results/rtx4060_thinka_14k_fill.md`)**.
+> - **Linux 8GB (`~0.38–0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with **unmodified stock `llama.cpp b13559` and Ollama** — `ThinkA-6600M-Q2_0` (`6.4435 GiB`) runs `-c 16384` `q8_0` with **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`)**, **`94.1 tok/s` (`llama-bench tg128`, performance profile) / `~88 tok/s` real streaming (`365 tok / 4.16 s`, TTFT `0.05 s`)**, Ollama `num_ctx 16384` peak **`6,853 MiB`**, native `<|tool_call>` 8-prompt syntax check **`8/8`**, AND passed a single-case **near-16K prompt fill check (`14,001` tokens with Gemma turn tags, `1,158.37 tok/s` prefill, `73.87 tok/s` gen, `7,508 MiB` GPU-wide peak, `Offload=0`, exact needle retrieval `ZBR-4060-14K-PASS`, `results/rtx4060_thinka_14k_fill.md`; not a guarantee across full `16,384`-token or long continuous sessions)**.
 > - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline — UNTESTED):** `16K q8_0` will likely spill into shared system RAM. Suggested starting candidates (unverified, no guarantee of `Offload=0`): **`8K q8_0` or `8K–16K q4_0` KV cache** + **`-ub 64`** (`llama.cpp`) / `PARAMETER num_batch 64` (Ollama).
 > - **Quality Trade-off Disclosure:** `26B ThinkA` (`~2.18 bpw`) is a **speed-first 8GB MoE build** — it drops **`-15.2 pp`** on `HumanEval FULL` vs `15.64 GiB` `26B Q4_K_M` (`89.6% -> 74.4%`) and sits **`-4.9 pp`** below `6.47 GiB` `12B-QAT` (`79.3%`). For coding/precision priority inside 8GB, use `12B-QAT`.
 > - **Always pass `-ub 64` on 8GB GPUs:** Stock `-ub 512` allocates ~533 MiB compute buffer and triggers OOM/spill on desktop 8GB GPUs. All Peak VRAM figures below report **GPU-wide `nvidia-smi memory.used`**.
@@ -56,12 +56,12 @@ This release combines three stock-compatible design choices:
 
 ## Available Files
 
-All files use **strictly standard GGML tensor types** (stock `llama.cpp` / Ollama / LM Studio compatible). Legacy v1 (`8GB-ZBR-Q2_0.gguf`, `6.68 GiB`) is intentionally excluded because `ThinkA-6600M` (`6.44 GiB`) strictly dominates it on size, VRAM, KLD, and Thinking stability.
+All files use **strictly standard GGML tensor types** (stock `llama.cpp` / Ollama / LM Studio compatible). Legacy v1 (`8GB-ZBR-Q2_0.gguf`, `6.68 GiB`) is intentionally excluded because `ThinkA-6600M` (`6.44 GiB`) outperformed it across our measured size, VRAM, KLD, and Thinking-ON metrics.
 
 | File | Exact Size | Alignment | Target GPU Tier | Notes |
 | :--- | :---: | :---: | :---: | :--- |
-| **`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,628,800 B`) | Uncensored (Stage 1 Oblique) | **8GB VRAM** (Linux `16K q8_0` `7,549–7,589 MiB`; Win11 `8K q8_0`/`16K q4_0`) | **8GB Flagship Hero (`SHA256=90b9fb84...`):** `94.1 tok/s` (RTX 4060), `GSM8K 87% / 89%`, `HumanEval 74.4%`, `8/8` tool-call syntax |
-| **`Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** | **Clean (Official Alignment)** | **8GB VRAM** (same layout & VRAM) | **Non-abliterated Clean companion:** single-command build with pure clean `imatrix`; `GSM8K 86% / 85%`, `HumanEval 73.2%`, `8/8` tool-call syntax |
+| **`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,628,800 B`) | Uncensored (Stage 1 Oblique) | **8GB VRAM** (Linux `16K q8_0` `7,549–7,589 MiB`; Win11 untested, suggested `8K q8_0`/`16K q4_0`) | **8GB Flagship Hero (`SHA256=90b9fb84...`):** `94.1 tok/s` `tg128` (RTX 4060), `GSM8K 87% / 89%`, `HumanEval 74.4%`, `8/8` tool-call syntax |
+| **`Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,616,288 B`) | **Clean (Official Alignment)** | **8GB VRAM** (est. similar from same layout; unmeasured on RTX 4060) | **Non-abliterated Clean companion (`SHA256=9154ff10...`):** single-command `PR #33935` build with pure clean `imatrix` (WT2 PPL `1,312.96`, KLD `1.1386`) |
 | `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | `6.1718 GiB` (`6,626,955,968 B`) | Uncensored | **8GB Chat/RP Only** | Optional ultra-compact sub-variant (`7,468 MiB` L4, `125.2 tok/s`; **trades off `<\|tool_call>` `1/8` and `think` `0/10`**) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | `12.3742 GiB` (`13,286,748,096 B`) | Uncensored | **16GB VRAM** | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `15.6425 GiB` (`16,796,030,400 B`) | Uncensored | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; `GSM8K 92% / 92%`, `HumanEval 89.6%` |
@@ -80,12 +80,14 @@ Measured with [`scripts/run_external_benchmarks.py`](https://github.com/KURENAI-
 | :--- | :---: | :---: | :---: | :---: |
 | `26B Ablit Q4_K_M` *(ref)* | `15.64 GiB` | `92/100` (`92.0%`, `[85.0, 95.9]`) | `92/100` (`92.0%`, `[85.0, 95.9]`) | `147/164` (`89.6%`, `[84.0, 93.4]`) |
 | **`26B Ablit ThinkA-6600M`** | **`6.44 GiB`** | **`87/100` (`87.0%`, `[79.0, 92.2]`)** | **`89/100` (`89.0%`, `[81.4, 93.8]`)** | **`122/164` (`74.4%`, `[67.2, 80.5]`)** |
-| **`26B Clean ThinkA-6600M`** | **`6.44 GiB`** | **`86/100` (`86.0%`, `[77.9, 91.5]`)** | **`85/100` (`85.0%`, `[76.7, 90.7]`)** | **`120/164` (`73.2%`, `[65.9, 79.4]`)** |
+| **`26B Clean ThinkA-6600M`**\* | **`6.44 GiB`** | **`86/100` (`86.0%`, `[77.9, 91.5]`)**\* | **`85/100` (`85.0%`, `[76.7, 90.7]`)**\* | **`120/164` (`73.2%`, `[65.9, 79.4]`)**\* |
 | `12B-QAT Ablit Q4_K_M` *(separate repo)* | `6.47 GiB` | `91/100` (`91.0%`, `[83.8, 95.2]`) | `90/100` (`90.0%`, `[82.6, 94.5]`) | `130/164` (`79.3%`, `[72.4, 84.8]`) |
+
+> \* **Clean `26B` Artifact Correspondence:** External benchmark scores (`86% / 85% / 73.2%`) were measured on the `saim-x` encoder build (`2235cb1e...`). The distributed `PR #33935` build (`9154ff10...`) has separate WikiText-2 results (`PPL 1,312.96`, `Mean KLD 1.1386`, `Top-1 50.52%`); external task scores for this exact artifact remain unmeasured.
 
 ### 2. 3-Way Abliteration vs. Quantization Separation (`wikitext-2-raw`)
 
-> **Exact `llama-perplexity` Conditions:** Unmodified stock `llama.cpp` (`e5a20b0c`) on raw `Salesforce/wikitext` `wikitext-2-raw-v1` `test` (`-c 512`, default BOS/EOS, no chat template; Full PPL = `570` chunks; KLD = `48` chunks / `24,576` tokens via `--save-all-logits` / `--kl-divergence-base`). High absolute raw-WT2 PPL even on unmodified Stock BF16 (`730.62`) reflects this raw-text `-c 512` setup on an `-it` checkpoint; compare relative PPL deltas and KLD vs same-condition Stock BF16.
+> **Exact `llama-perplexity` Conditions:** Unmodified stock `llama.cpp` (`e5a20b0c`) on raw `Salesforce/wikitext` `wikitext-2-raw-v1` `test` (`-c 512`, default BOS/EOS, no chat template; Full PPL = `570` chunks; KLD = `48` chunks / `24,576` tokens via `--save-all-logits` / `--kl-divergence-base`). High absolute raw-WT2 PPL was observed under this `-c 512` raw-text setup even on unmodified Stock BF16 (`730.62`); the exact cause is not yet proven. Relative PPL deltas and KLD are evaluated under identical evaluator/tokenizer conditions.
 
 | Model / Pair | Full WT2 PPL (`570c`) | Mean KLD vs Stock BF16 (`48c`) | Mean KLD vs Ablit BF16 (`48c`) | Top-1 Match (vs Stock) |
 | :--- | :---: | :---: | :---: | :---: |
