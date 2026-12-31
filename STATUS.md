@@ -4,7 +4,15 @@ Last Updated: `2026-12-30` (Track A + Track B + Track C Validation Complete — 
 
 ---
 
-## Current Phase: **Wave 1 PRE-LAUNCH VALIDATION 100% COMPLETE — Ready for Final Publish GO (`2026-12-31 23:00 JST` or `2027-01-04 Mon 23:00 JST`); Wave 2 `harness2-local` ON HOLD**
+## Current Phase: **Wave 1 PUBLICLY LAUNCHED (`2026-12-31`) — HF 26B-A4B (Clean + Uncensored) & 12B-QAT + GitHub Public + `llama.cpp` `#34834`/`#33935` Live!**
+
+- [x] **Wave 1 Public Launch COMPLETE (`2026-12-31`):**
+  - **GitHub Public:** `https://github.com/KURENAI-beat/gemma4-8gb-zbr` (`PUBLIC`, `HTTP 200`; `KURENAI-beat/harness2-local` remains `PRIVATE`)
+  - **HF 26B-A4B (Public, `HTTP 200`, anonymous LFS SHA-256 verified):** `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (Uncensored `ThinkA-6600M` `90b9fb84...`, Clean `PR #33935` `ThinkA-6600M` `9154ff10...`, `Strict`, `Q3_K_M`, `Q4_K_M`, `abliterated_26b_moe.imatrix`, `clean_26b_moe.imatrix`)
+  - **HF 12B-QAT (Public, `HTTP 200`, anonymous LFS SHA-256 verified):** `https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF` (5-quant ladder `Q3_K_M`..`Q8_0`, Hero `Q4_K_M` `a1c741a6...`)
+  - **Upstream `ggml-org/llama.cpp` Comments Posted:** Issue `#34834` (`https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274`) & PR `#33935` (`https://github.com/ggml-org/llama.cpp/pull/33935#issuecomment-8251825731`)
+  - **HF Collection:** Pending quick web UI creation (`api.create_collection` returned `403` due to missing `collections` scope on Colab `HF_TOKEN`).
+  - **Compute Cleanup:** Colab CPU runtime disconnected & deleted (`0` GPU units used); Google Drive Clean `9154ff10...` flushed & unmounted; GCP `gemma4-8gb-build` remains `0 VM / 0 Disk / 0 IP` (`¥0` real charge).
 
 > **Validation Summary (`2026-12-30`):** [`results/wave1_validation_summary.md`](results/wave1_validation_summary.md) | **Real-Silicon RTX 4060:** [`results/rtx4060_thinka_6600m_perf.md`](results/rtx4060_thinka_6600m_perf.md) | **Upstream `#34834`/`#33935` Report:** [`docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`](docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md)
 

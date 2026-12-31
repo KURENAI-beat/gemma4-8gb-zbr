@@ -39,7 +39,7 @@ We benchmarked 4 `Q2_0` encoders head-to-head on non-abliterated `26B-A4B` (`6.4
 - **`@saim-x / #34834` (6-seed RMS ALS + ternary-safe):** `610 s` | Mean KLD `1.1490` (`-37.6%`) | Top-1 `50.38%` | `CUDA0 85/85 OK`, `CPU 85/85 OK`
 - `ours` (12-seed `amax` ALS): `927 s` | Mean KLD `1.1529` (`P99 5.1731` lowest) | Top-1 `50.17%` | `CUDA0 85/85 OK`
 
-Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean KLD/PPL on this model, we are not opening a duplicate PR and are sharing our 4-way real-model benchmark + `CUDA0` test results directly on Issue `#34834` (cross-linking PR `#33935`). *(Note: update to past tense after posting.)*
+Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean KLD/PPL on this model, we did not open a duplicate PR and instead posted our 4-way real-model benchmark + `CUDA0` test results directly on [Issue `#34834`](https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274) (cross-linked on [PR `#33935`](https://github.com/ggml-org/llama.cpp/pull/33935#issuecomment-8251825731)).
 
 ### Links
 - **26B-A4B HF Repo (Clean + Uncensored + Q3/Q4/Q6/Q8):** `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF`
@@ -69,7 +69,8 @@ Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean 
 > ① `ne[0]=704` の `ffn_down_exps` をパディングなしで標準 `Q2_0`（ブロック64）に格納
 > ② 常時活性の `attn_*`（Q4_K）と共有 `ffn_*`（IQ4_NL）を保護して Thinking 崩壊を解消
 >
-> 上流 `llama.cpp` 向け 4-way 比較では `PR #33935` と `@saim-x (#34834)` が自作 12-seed ALS より速く平均 KLD/PPL も優れていたため、重複 PR は出さず実モデル検証データ＋CUDA 85/85 通過ログを上流 Issue `#34834` へ共有します。（※投稿完了後に過去形へ）
+> 上流 `llama.cpp` 向け 4-way 比較では `PR #33935` と `@saim-x (#34834)` が自作 12-seed ALS より速く平均 KLD/PPL も優れていたため、重複 PR は出さず実モデル検証データ＋CUDA 85/85 通過ログを上流 Issue `#34834` へ投稿しました：
+> https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274
 
 **Tweet 4 (Links):**
 > モデル（Clean版 & Uncensored版）と全再現スクリプト・生ログはこちら：
