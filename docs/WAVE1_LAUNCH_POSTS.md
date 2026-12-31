@@ -42,6 +42,7 @@ We benchmarked 4 `Q2_0` encoders head-to-head on non-abliterated `26B-A4B` (`6.4
 Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean KLD/PPL on this model, we did not open a duplicate PR and instead posted our 4-way real-model benchmark + `CUDA0` test results directly on [Issue `#34834`](https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274) (cross-linked on [PR `#33935`](https://github.com/ggml-org/llama.cpp/pull/33935#issuecomment-8251825731)).
 
 ### Links
+- **HF Collection (Both Repos):** `https://huggingface.co/collections/kuxxnai/gemma-4-8gb-vram-gguf-suite-26b-a4b-and-12b-qat-6b364255679adafff2575de9`
 - **26B-A4B HF Repo (Clean + Uncensored + Q3/Q4/Q6/Q8):** `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF`
 - **12B-QAT HF Repo (Q3..Q8 ladder):** `https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF`
 - **Code, Scripts & Raw Logs:** `https://github.com/KURENAI-beat/gemma4-8gb-zbr`
@@ -74,6 +75,7 @@ Since `PR #33935` and `@saim-x / #34834` beat our 12-seed ALS on speed and mean 
 
 **Tweet 4 (Links):**
 > モデル（Clean版 & Uncensored版）と全再現スクリプト・生ログはこちら：
+> - HF Collection: `https://huggingface.co/collections/kuxxnai/gemma-4-8gb-vram-gguf-suite-26b-a4b-and-12b-qat-6b364255679adafff2575de9`
 > - HF 26B-A4B: `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF`
 > - HF 12B-QAT: `https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF`
 > - GitHub: `https://github.com/KURENAI-beat/gemma4-8gb-zbr`

@@ -11,7 +11,7 @@ Last Updated: `2026-12-30` (Track A + Track B + Track C Validation Complete — 
   - **HF 26B-A4B (Public, `HTTP 200`, anonymous LFS SHA-256 verified):** `https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF` (Uncensored `ThinkA-6600M` `90b9fb84...`, Clean `PR #33935` `ThinkA-6600M` `9154ff10...`, `Strict`, `Q3_K_M`, `Q4_K_M`, `abliterated_26b_moe.imatrix`, `clean_26b_moe.imatrix`)
   - **HF 12B-QAT (Public, `HTTP 200`, anonymous LFS SHA-256 verified):** `https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF` (5-quant ladder `Q3_K_M`..`Q8_0`, Hero `Q4_K_M` `a1c741a6...`)
   - **Upstream `ggml-org/llama.cpp` Comments Posted:** Issue `#34834` (`https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274`) & PR `#33935` (`https://github.com/ggml-org/llama.cpp/pull/33935#issuecomment-8251825731`)
-  - **HF Collection:** Pending quick web UI creation (`api.create_collection` returned `403` due to missing `collections` scope on Colab `HF_TOKEN`).
+  - **HF Collection (Public, `HTTP 200`):** `https://huggingface.co/collections/kuxxnai/gemma-4-8gb-vram-gguf-suite-26b-a4b-and-12b-qat-6b364255679adafff2575de9` (contains both `26B-A4B` and `12B-QAT` public repos)
   - **Compute Cleanup:** Colab CPU runtime disconnected & deleted (`0` GPU units used); Google Drive Clean `9154ff10...` flushed & unmounted; GCP `gemma4-8gb-build` remains `0 VM / 0 Disk / 0 IP` (`¥0` real charge).
 
 > **Validation Summary (`2026-12-30`):** [`results/wave1_validation_summary.md`](results/wave1_validation_summary.md) | **Real-Silicon RTX 4060:** [`results/rtx4060_thinka_6600m_perf.md`](results/rtx4060_thinka_6600m_perf.md) | **Upstream `#34834`/`#33935` Report:** [`docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md`](docs/UPSTREAM_LLAMA_CPP_Q2_0_PR.md)
