@@ -83,7 +83,7 @@ Single-command `llama-quantize` on non-abliterated `Gemma-4-26B-A4B` (`6.4435 Gi
 | Artifact | Size (Bytes) | Encoder | `imatrix` | Build Method | SHA-256 |
 | :--- | :---: | :---: | :---: | :---: | :--- |
 | `Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf` | `6,918,628,800` | `ours` 12-seed ALS (`ffn_down_exps`) | `abliterated_26b_moe.imatrix` (`109 MB`) | Explicit pins + byte-exact 30-layer `ffn_down_exps` transplant (same Stage 1 weights) | `90b9fb84f19346410a9f867d8dc13972fa399b3eb061b8e7851d2dce76c91dce` |
-| `Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf` *(Clean)* | `6,918,616,288` | **`PR #33935`** (`84cbfa45`) | `clean_26b_moe.imatrix` (`b53a571c...`) | **Single-command `llama-quantize`** (explicit pins, zero transplant) | `9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05` *(verifying Colab rebuild)* |
+| `Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf` *(Clean)* | `6,918,616,288` | **`PR #33935`** (`84cbfa452`, static) | `clean_26b_moe.imatrix` (`295` tensors) | **Single-command `llama-quantize`** (explicit pins, zero transplant; bit-exact Drive readback verified) | `9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05` |
 | `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` | `6,951,992,320` | Stock `llama-quantize` (`--dkl-probe`) | `abliterated_12b_qat.imatrix` | Single-command `llama-quantize --target-size 6630M` (`STAGE4_MODE=none`) | *(recorded on HF staging)* |
 
 ### 8GB Runtime Quick Notes
