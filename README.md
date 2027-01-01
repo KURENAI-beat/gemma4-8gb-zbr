@@ -114,6 +114,26 @@ Single-command `llama-quantize` on non-abliterated `Gemma-4-26B-A4B` (`6.4435 Gi
 
 ---
 
+## Practical Local Agent Prompting Note (RTX 4060 8GB, `HumanEvalFix N=154`)
+
+We tested online self-editing, offline `12B-QAT` prompt distillation, and 0-token Python AST/test guardrails against a minimal 4-step prompt on **`Gemma-4-26B-A4B ThinkA-6600M`** (`results/wave2_hef154_2x2_no500.md`, full writeup: [`docs/AGENT_HARNESS_ABLATION_8GB.md`](docs/AGENT_HARNESS_ABLATION_8GB.md)):
+
+- **`compact_prompt_only` (56 words / ~95 tokens):** **`141/154` (`91.6%`, `1,573 s`, `p50 7.14 s`)** — **`+9.7 pp` vs `base` (`81.8%`, `2,641 s`, McNemar `p = 0.0026`) and `40.4%` faster**.
+- **`compact_hand` (prompt + Python guardrails):** `141/154` (`91.6%`, `1,613 s`, `+0` vs prompt-only, `p = 1.0`).
+- **`guardrails_only`:** `127/154` (`82.5%`, `2,771 s`, `+1` vs `base`, `p = 1.0`).
+- **`simple_retry` (2-pass):** `137/154` (`89.0%`, `4,906 s`) — prompt-only is **`3.12×` faster** (`2.62×` fewer tokens; accuracy gap `+2.6 pp`, `p = 0.454` not significant).
+- **Recommended system prompt** (pair with retrying `llama-server` tool-call JSON HTTP 500s with `tools=None` + fenced Python extraction):
+  ```text
+  You are a concise Python engineer.
+  1. Read `solution.py` first (`read_file`) to inspect the exact stub/code.
+  2. Write clean, minimal Python to `solution.py` (`write_file`) preserving the exact signature.
+  3. Run ONE short `run_python` check with 2-3 minimal assertions (normal + 1 edge case). Do NOT write long test suites.
+  4. Fix any assertion failure, re-run `run_python`, then call `finish`.
+  ```
+  *(Measured on `26B ThinkA-6600M` on RTX 4060 Linux; cross-model generality on other models is unmeasured. The experimental `harness2-local` repo remains Private.)*
+
+---
+
 ## Quick Verification (Zero GPU Required)
 
 ```bash
