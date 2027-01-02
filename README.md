@@ -8,7 +8,8 @@ An end-to-end, reproducible pipeline for building **8GB-VRAM resident** `Gemma-4
 ## Published Models & Upstream Links (Live)
 
 - **HF Collection:** https://huggingface.co/collections/kuxxnai/gemma-4-8gb-vram-gguf-suite-26b-a4b-and-12b-qat-6b364255679adafff2575de9
-- **HF 26B-A4B (Clean + Uncensored + Strict + Q3/Q4):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
+- **HF 26B-A4B Official-Alignment Clean 8GB (`PR #33935`):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+- **HF 26B-A4B Full Suite (Uncensored + Clean + Strict + Q3/Q4):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
 - **HF 12B-QAT (`Q3_K_M`..`Q8_0` ladder):** https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF
 - **Upstream `ggml-org/llama.cpp` Validation Report:** [Issue `#34834`](https://github.com/ggml-org/llama.cpp/issues/34834#issuecomment-8251825274) & [PR `#33935`](https://github.com/ggml-org/llama.cpp/pull/33935#issuecomment-8251825731)
 - **8GB Coding-Agent 2×2 Ablation (`HumanEvalFix N=154`, `91.6%` 56-Word Recipe):** [`docs/AGENT_HARNESS_ABLATION_8GB.md`](docs/AGENT_HARNESS_ABLATION_8GB.md)

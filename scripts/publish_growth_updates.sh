@@ -95,8 +95,13 @@ else
   echo "[WARN] gh CLI not found; skipping GitHub topic update."
 fi
 
+PY_BIN="python3"
+if [[ -x "${REPO_ROOT}/.venv/bin/python3" ]]; then
+  PY_BIN="${REPO_ROOT}/.venv/bin/python3"
+fi
+
 echo "[2/2] Syncing updated Apache-2.0 Model Cards & LICENSE to Hugging Face..."
-python3 - "${REPO_ROOT}" "${MODE}" << 'PY'
+"${PY_BIN}" - "${REPO_ROOT}" "${MODE}" << 'PY'
 import base64, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 
@@ -224,63 +229,43 @@ if mode == "spinout-clean":
         summary="docs: initialize Official-Alignment Clean 8GB Gemma-4-26B-A4B Model Card & Apache-2.0 LICENSE",
     )
 
-    # 3) Zero-download LFS pointer mirror via Git-LFS Batch API (falls back to huggingface_hub if upload actions required)
-    lfs_assets = [
-        ("clean_26b_moe.imatrix", "d636feeb5e6374a4a1c9bb1bcde709a04727f87dd6eb9e894cc36f83f3b48774", 113889536),
-        ("Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf", "9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05", 6918616288),
-    ]
-    lfs_req = urllib.request.Request(
-        f"https://huggingface.co/{clean_repo}.git/info/lfs/objects/batch",
-        data=json.dumps({
-            "operation": "upload",
-            "transfers": ["basic", "multipart"],
-            "hash_algo": "sha256",
-            "objects": [{"oid": oid, "size": sz} for _, oid, sz in lfs_assets],
-        }).encode("utf-8"),
-        method="POST",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.git-lfs+json",
-            "Content-Type": "application/vnd.git-lfs+json",
-            "User-Agent": "gemma4-8gb-zbr-sync/1.0",
-        },
-    )
-    need_upload = False
+    # 3) Server-side cross-repo zero-copy via CommitOperationCopy (auto-bootstraps huggingface_hub venv if needed)
     try:
-        with urllib.request.urlopen(lfs_req, timeout=30) as resp:
-            batch_res = json.loads(resp.read().decode("utf-8"))
-        for obj in batch_res.get("objects", []):
-            if obj.get("actions") or obj.get("error"):
-                need_upload = True
-    except Exception:
-        need_upload = True
+        import huggingface_hub  # noqa: F401
+    except ImportError:
+        venv_dir = Path("/tmp/gemma4_hf_sync_venv")
+        if not (venv_dir / "bin/python3").is_file():
+            print("  Bootstrapping lightweight huggingface_hub venv in /tmp/gemma4_hf_sync_venv...")
+            subprocess.run([sys.executable, "-m", "venv", str(venv_dir)], check=True)
+        subprocess.run([str(venv_dir / "bin/pip"), "install", "-q", "huggingface_hub"], check=True)
+        site_pkgs = list((venv_dir / "lib").glob("python*/site-packages"))
+        for sp in site_pkgs:
+            sys.path.insert(0, str(sp))
 
-    if not need_upload:
-        ndjson_lines = [json.dumps({"key": "header", "value": {"summary": "feat: mirror official-alignment Clean ThinkA-6600M-Q2_0 & imatrix (PR #33935)"}})]
-        for fname, oid, sz in lfs_assets:
-            ndjson_lines.append(json.dumps({
-                "key": "lfsFile",
-                "value": {"path": fname, "algo": "sha256", "oid": oid, "size": sz},
-            }))
-        commit_req = urllib.request.Request(
-            f"https://huggingface.co/api/models/{clean_repo}/commit/main",
-            data=("\n".join(ndjson_lines) + "\n").encode("utf-8"),
-            method="POST",
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Content-Type": "application/x-ndjson",
-                "User-Agent": "gemma4-8gb-zbr-sync/1.0",
-            },
+    from huggingface_hub import CommitOperationCopy, HfApi, hf_hub_download
+    api = HfApi(token=token)
+    copy_files = ["clean_26b_moe.imatrix", "Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf"]
+    try:
+        copy_ops = [
+            CommitOperationCopy(
+                src_path_in_repo=fname,
+                path_in_repo=fname,
+                src_repo_id=src_repo,
+                src_repo_type="model",
+            )
+            for fname in copy_files
+        ]
+        c_info = api.create_commit(
+            repo_id=clean_repo,
+            repo_type="model",
+            operations=copy_ops,
+            commit_message="feat: server-side copy official-alignment Clean ThinkA-6600M-Q2_0 & imatrix (PR #33935)",
         )
-        with urllib.request.urlopen(commit_req, timeout=60) as resp:
-            c_res = json.loads(resp.read().decode("utf-8"))
-        print(f"  Zero-copy LFS mirror committed -> {c_res.get('commitUrl', clean_repo)}")
-    else:
-        from huggingface_hub import HfApi, hf_hub_download
-        api = HfApi(token=token)
+        print(f"  Server-side cross-repo copy committed (0 bytes downloaded) -> {getattr(c_info, 'commit_url', clean_repo)}")
+    except Exception as copy_err:
+        print(f"  [INFO] Server-side copy fell back to stream mirror ({copy_err}); mirroring files...")
         with tempfile.TemporaryDirectory() as tmpd:
-            for fname, _, _ in lfs_assets:
-                print(f"  Mirroring {fname} into {clean_repo}...")
+            for fname in copy_files:
                 local_f = hf_hub_download(repo_id=src_repo, filename=fname, local_dir=tmpd, token=token)
                 api.upload_file(
                     path_or_fileobj=local_f,
