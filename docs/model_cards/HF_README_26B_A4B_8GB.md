@@ -1,5 +1,6 @@
 ---
-license: gemma
+license: apache-2.0
+license_link: https://ai.google.dev/gemma/docs/gemma_4_license
 base_model: google/gemma-4-26B-A4B-it
 base_model_relation: quantized
 library_name: gguf
@@ -9,16 +10,29 @@ language:
   - ja
 tags:
   - gemma4
+  - gemma-4
+  - gemma
+  - google
   - moe
   - gguf
+  - quantized
+  - quantization
+  - imatrix
   - uncensored
+  - decensored
   - abliterated
   - 8gb-vram
   - q2_0
+  - llama.cpp
   - llama-cpp
   - ollama
+  - lmstudio
   - lm-studio
+  - coding
+  - tool-calling
+  - japanese
   - zero-byte-refit
+  - arxiv:2607.02770
 ---
 
 # Gemma-4-26B-A4B — 8GB VRAM Single-File GGUF (`ThinkA-6600M-Q2_0`, Clean & Uncensored)
@@ -26,7 +40,7 @@ tags:
 > **8GB VRAM OS & Runtime Disclosure (Read First):**
 > - **Linux 8GB (`~0.38–0.55 GiB` OS idle baseline) + `-ub 64`:** Real-silicon verified on **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux)** with **unmodified stock `llama.cpp b13559` and Ollama** — `ThinkA-6600M-Q2_0` (`6.4435 GiB`) runs `-c 16384` `q8_0` with **`7,549–7,589 MiB` GPU-wide peak (`Offload=0`)**, **`94.1 tok/s` (`llama-bench tg128`, performance profile) / `~88 tok/s` real streaming (`365 tok / 4.16 s`, TTFT `0.05 s`)**, Ollama `num_ctx 16384` peak **`6,853 MiB`**, native `<|tool_call>` 8-prompt syntax check **`8/8`**, AND passed a single-case **near-16K prompt fill check (`14,001` tokens with Gemma turn tags, `1,158.37 tok/s` prefill, `73.87 tok/s` gen, `7,508 MiB` GPU-wide peak, `Offload=0`, exact needle retrieval `ZBR-4060-14K-PASS`, `results/rtx4060_thinka_14k_fill.md`; not a guarantee across full `16,384`-token or long continuous sessions)**.
 > - **Windows 11 8GB (`1.0–1.5 GiB` WDDM desktop baseline — UNTESTED):** `16K q8_0` will likely spill into shared system RAM. Suggested starting candidates (unverified, no guarantee of `Offload=0`): **`8K q8_0` or `8K–16K q4_0` KV cache** + **`-ub 64`** (`llama.cpp`) / `PARAMETER num_batch 64` (Ollama).
-> - **Quality Trade-off Disclosure:** `26B ThinkA` (`~2.18 bpw`) is a **speed-first 8GB MoE build** — it drops **`-15.2 pp`** on `HumanEval FULL` vs `15.64 GiB` `26B Q4_K_M` (`89.6% -> 74.4%`) and sits **`-4.9 pp`** below `6.47 GiB` `12B-QAT` (`79.3%`). For coding/precision priority inside 8GB, use `12B-QAT`.
+> - **Quality Trade-off & Agent Recipe Disclosure:** `26B ThinkA` (`~2.18 bpw`) is a **speed-first 8GB MoE build** — on single-shot `HumanEval FULL` it drops **`-15.2 pp`** vs `15.64 GiB` `26B Q4_K_M` (`89.6% -> 74.4%`) and sits **`-4.9 pp`** below `6.47 GiB` [`12B-QAT`](https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF) (`79.3%`). However, in a local tool-calling agent loop on RTX 4060 8GB, pairing `26B ThinkA-6600M` with our 56-word 4-step prompt + `llama-server` HTTP 500 `tools=None` fallback reaches **`141/154` (`91.6%`, `p50 7.14 s`) on unseen `HumanEvalFix`** (`+9.7 pp` and `40.4%` faster than default; see Benchmark §5 below). For zero-shot precision priority inside 8GB, use [`12B-QAT`](https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF).
 > - **Always pass `-ub 64` on 8GB GPUs:** Stock `-ub 512` allocates ~533 MiB compute buffer and triggers OOM/spill on desktop 8GB GPUs. All Peak VRAM figures below report **GPU-wide `nvidia-smi memory.used`**.
 
 Run **Gemma-4-26B-A4B** (Sparse MoE, 128 experts / Top-8 active, ~3.8B active parameters) inside an **8GB VRAM GPU** using **unmodified stock `llama.cpp`, Ollama, and LM Studio** — with **zero custom inference kernels**, **zero `704 -> 768` zero-padding**, and **both non-abliterated Clean and Uncensored `ThinkA-6600M` variants**.
@@ -65,8 +79,7 @@ All files use **strictly standard GGML tensor types** (stock `llama.cpp` / Ollam
 | `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | `6.1718 GiB` (`6,626,955,968 B`) | Uncensored | **8GB Chat/RP Only** | Optional ultra-compact sub-variant (`7,468 MiB` L4, `125.2 tok/s`; **trades off `<\|tool_call>` `1/8` and `think` `0/10`**) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | `12.3742 GiB` (`13,286,748,096 B`) | Uncensored | **16GB VRAM** | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `15.6425 GiB` (`16,796,030,400 B`) | Uncensored | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; `GSM8K 92% / 92%`, `HumanEval 89.6%` |
-| `Gemma-4-26B-A4B-Uncensored-ZBR-Q6_K.gguf` | `~20.9 GiB` | Uncensored | **24GB VRAM** | High-precision desktop GPU tier |
-| `Gemma-4-26B-A4B-Uncensored-ZBR-Q8_0.gguf` | `~26.8 GiB` | Uncensored | **32GB+ VRAM / Unified** | Near-lossless 8-bit reference tier |
+> *Note on `Q6_K` (`~20.9 GiB`) / `Q8_0` (`~26.8 GiB`) tiers:* Not hosted in this repository (`Q4_K_M` `15.64 GiB` is the largest hosted artifact here); reproducible locally from Stage 1 weights via [`recipes/run_full_pipeline.sh`](https://github.com/KURENAI-beat/gemma4-8gb-zbr/blob/main/recipes/run_full_pipeline.sh).
 
 ---
 
@@ -119,6 +132,28 @@ Measured with [`scripts/run_external_benchmarks.py`](https://github.com/KURENAI-
 | `<\|tool_call>` Syntax (`N=8`) | **`8/8`** (L4 & RTX 4060) | **`8/8`** | `8/8` | `1/8` |
 | Thinking ON `rec_2048` / `budget512` (`N=10` / `6`) | **`10/10 & 6/6`** / **`10/10 & 6/6`** | **`10/10 & 6/6`** / **`10/10 & 6/6`** | `8/10 & 5/6` / `10/10 & 4/6` | `0/10` |
 
+### 5. Local Coding-Agent Ablation on RTX 4060 8GB (`HumanEvalFix N=154`, `seed=42`)
+
+On a physical **Dell G15 RTX 4060 Laptop (`8,188 MiB`, Bazzite Linux, `single_8gb_unified_server`, Peak GPU `7,520–7,558 MiB`)**, we tested online self-editing, offline `12B-QAT` distillation, 0-token Python AST/test guardrails, and 2-pass retry against a **56-word 4-step system prompt** paired with `llama-server` HTTP 500 `tools=None` recovery ([full report & raw JSON](https://github.com/KURENAI-beat/gemma4-8gb-zbr/blob/main/docs/AGENT_HARNESS_ABLATION_8GB.md)):
+
+| Condition | Pass / N | Accuracy (95% Wilson CI) | Wall Time (s) | `p50` (s) | Paired Comparison |
+| :--- | :---: | :---: | :---: | :---: | :--- |
+| `base` *(default prompt + `tools=None` fallback)* | `126/154` | `81.8%` `[75.0, 87.1]` | `2,640.7` (`1.00×`) | `13.21` | Baseline |
+| `guardrails_only` *(0-token AST/test guardrails)* | `127/154` | `82.5%` `[75.7, 87.7]` | `2,771.1` (`1.05×`) | `13.90` | `+1` vs `base` (`p = 1.0`) |
+| **`compact_prompt_only` *(56-word 4-step prompt)*** | **`141/154`** | **`91.6%` `[86.1, 95.0]`** | **`1,573.0` (`0.60×`)** | **`7.14`** | **`+15` (`+9.7 pp`, McNemar `p = 0.0026`), `40.4%` faster** |
+| `compact_hand` *(prompt + guardrails)* | `141/154` | `91.6%` `[86.1, 95.0]` | `1,612.6` (`0.61×`) | `7.20` | `+0` vs `compact_prompt_only` (`p = 1.0`) |
+| `simple_retry` *(2-pass)* | `137/154` | `89.0%` `[83.0, 93.0]` | `4,905.8` (`1.86×`) | `24.54` | `compact_prompt_only` is **`3.12×` faster** (`+2.6 pp`, `p = 0.454` n.s.) |
+
+**Copy-Paste 56-Word Coding-Agent System Prompt:**
+```text
+You are a concise Python engineer.
+1. Read `solution.py` first (`read_file`) to inspect the exact stub/code.
+2. Write clean, minimal Python to `solution.py` (`write_file`) preserving the exact signature.
+3. Run ONE short `run_python` check with 2-3 minimal assertions (normal + 1 edge case). Do NOT write long test suites.
+4. Fix any assertion failure, re-run `run_python`, then call `finish`.
+```
+*(Caveat: measured on `Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf` on RTX 4060 Linux; cross-model generality on other architectures is unmeasured.)*
+
 ---
 
 ## Security & Chat-Template Integrity Verification
@@ -160,7 +195,29 @@ with open(p, 'rb') as f:
 
 > **Important 8GB VRAM Flag:** Always pass **`-ub 64`** (`llama.cpp`) or `PARAMETER num_batch 64` (Ollama). On **Windows 11 8GB** (`1.0–1.5 GiB` OS VRAM baseline — **untested**), suggested starting candidates (no guarantee of `Offload=0`) are **`-c 8192 -ctk q8_0 -ctv q8_0`** or **`-c 16384 -ctk q4_0 -ctv q4_0`**. On **Linux 8GB** (`~0.42–0.55 GiB` OS baseline — **verified**), **`-c 16384 -ctk q8_0 -ctv q8_0`** loads and generates with `Offload=0`.
 
-### `llama.cpp` (Unmodified Stock Binary)
+### One-Command Auto-Download & Launch (`llama.cpp` & `hf`)
+
+```bash
+# Stock llama.cpp — auto-download from Hugging Face & launch (Uncensored 8GB Hero):
+llama-server \
+  --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
+  --hf-file Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf \
+  -ngl 99 --flash-attn on -ub 64 \
+  -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
+
+# Non-abliterated Clean 8GB variant (official alignment intact, PR #33935 build):
+llama-server \
+  --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
+  --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf \
+  -ngl 99 --flash-attn on -ub 64 \
+  -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
+
+# Or download the exact GGUF file via Hugging Face CLI:
+hf download kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
+  Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf --local-dir .
+```
+
+### `llama.cpp` (From Local `.gguf` File)
 
 ```bash
 # Fast Non-Thinking Instant mode (~94 tok/s on RTX 4060 Laptop):
@@ -218,6 +275,7 @@ Uses the official Gemma 4 (`2026-07-09`) chat template (`<|turn>user ... <turn|>
 - **Gemma-4-26B-A4B `704 -> 768` Prior Art:** `bogdan-radulescu/gemma-4-26B-A4B-it-asym-GGUF`.
 - **Gemma 4 Post-Norm Abliteration & Null-Space Protection:** Trifero Lab (*Narrower Cut*), Abliterlitics / Nathan Sapwell, AlphaEdit (ICLR 2025), Grimulkan, Heretic (`p-e-w/heretic`), and `immiq`.
 
-## License & Responsible Use
+## License & Apache-2.0 Modification Notice
 
-Derived from `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized` and subject to the [Gemma License](https://ai.google.dev/gemma/terms). Users are responsible for complying with applicable laws and the Gemma Terms of Use.
+Licensed under the **[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)** (see upstream [Gemma 4 License Documentation](https://ai.google.dev/gemma/docs/gemma_4_license)).
+- **Apache-2.0 Section 4(b) Notice of Modifications:** Modified by `kuxxnai` (`KURENAI-beat`) from upstream `google/gemma-4-26B-A4B-it` / `google/gemma-4-26B-A4B-it-qat-q4_0-unquantized`: converted to text-only GGUF, quantized with `ThinkA-6600M` explicit layer pins and `imatrix`-guided `GGML_TYPE_Q2_0` on `ffn_down_exps` (Clean variant via `PR #33935`; Uncensored variants additionally apply Stage 1 Tikhonov-regularized oblique post-RMSNorm projection on non-expert layers while preserving upstream `tokenizer.chat_template` byte-for-byte).

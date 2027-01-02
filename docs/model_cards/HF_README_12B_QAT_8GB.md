@@ -1,5 +1,6 @@
 ---
-license: gemma
+license: apache-2.0
+license_link: https://ai.google.dev/gemma/docs/gemma_4_license
 base_model: google/gemma-4-12B-it
 base_model_relation: quantized
 library_name: gguf
@@ -9,16 +10,31 @@ language:
   - ja
 tags:
   - gemma4
+  - gemma-4
+  - gemma
+  - google
   - gguf
   - qat
+  - quantized
+  - quantization
+  - imatrix
   - uncensored
+  - decensored
   - abliterated
   - 8gb-vram
+  - 6gb-vram
   - q4_k_m
+  - q3_k_m
+  - llama.cpp
   - llama-cpp
   - ollama
+  - lmstudio
   - lm-studio
+  - coding
+  - tool-calling
+  - japanese
   - zero-byte-refit
+  - arxiv:2607.02770
 ---
 
 # Gemma-4-12B-QAT Uncensored — 8GB VRAM High-Precision GGUF (`ZBR-Q4_K_M`)
@@ -128,7 +144,25 @@ with open(p, 'rb') as f:
 
 > **Important 8GB VRAM Tip:** Always pass **`-ub 64`**. On **Windows 11 8GB (untested)**, suggested starting candidates (no guarantee of `Offload=0`) are `-c 8192 -ctk q8_0 -ctv q8_0` or `-c 16384 -ctk q4_0 -ctv q4_0`. On **Linux 8GB (verified)**, `-c 16384 -ctk q8_0 -ctv q8_0` fits with `Offload=0`.
 
-### `llama.cpp`
+### One-Command Auto-Download & Launch (`llama.cpp` & `hf`)
+
+```bash
+# Stock llama.cpp — auto-download 8GB Q4_K_M Hero & launch:
+llama-server \
+  --hf-repo kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF \
+  --hf-file Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf \
+  -ngl 99 --flash-attn on -ub 64 \
+  -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 512 \
+  --temp 0.6 --top-p 0.95 --min-p 0.01 --repeat-penalty 1.05
+
+# 6GB VRAM / High-headroom Windows 8GB option (5.67 GiB Q3_K_M):
+llama-server \
+  --hf-repo kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF \
+  --hf-file Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf \
+  -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja
+```
+
+### `llama.cpp` (From Local `.gguf` File)
 
 ```bash
 llama-server \
@@ -167,6 +201,7 @@ Load `Gemma-4-12B-QAT-Uncensored-8GB-ZBR-Q4_K_M.gguf` with GPU Offload **Max**, 
 - **Gemma 4 Post-Norm Abliteration & Thinking-Tax Analysis:** Trifero Lab (*Narrower Cut*, Nov 2026) and Abliterlitics / Nathan Sapwell.
 - **Null-Space / Control-Token Protected Projection:** AlphaEdit (ICLR 2025), Grimulkan, Heretic (`p-e-w/heretic`), and `immiq`.
 
-## License & Responsible Use
+## License & Apache-2.0 Modification Notice
 
-Derived from `google/gemma-4-12B-it-qat-q4_0-unquantized` and subject to the [Gemma License](https://ai.google.dev/gemma/terms). Users are responsible for complying with applicable laws and the Gemma Terms of Use.
+Licensed under the **[Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)** (see upstream [Gemma 4 License Documentation](https://ai.google.dev/gemma/docs/gemma_4_license)).
+- **Apache-2.0 Section 4(b) Notice of Modifications:** Modified by `kuxxnai` (`KURENAI-beat`) from upstream `google/gemma-4-12B-it` / `google/gemma-4-12B-it-qat-q4_0-unquantized`: Stage 1 Tikhonov-regularized oblique post-RMSNorm projection with protected control-token subspaces, text-only GGUF conversion with tied `token_embd.weight` protected at `Q6_K`, and `--dkl-probe` `imatrix` quantization (`Q3_K_M`..`Q8_0`), preserving upstream `tokenizer.chat_template` byte-for-byte.
