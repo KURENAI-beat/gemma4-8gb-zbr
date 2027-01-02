@@ -75,7 +75,7 @@ All files use **strictly standard GGML tensor types** (stock `llama.cpp` / Ollam
 | File | Exact Size | Alignment | Target GPU Tier | Notes |
 | :--- | :---: | :---: | :---: | :--- |
 | **`Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,628,800 B`) | Uncensored (Stage 1 Oblique) | **8GB VRAM** (Linux `16K q8_0` `7,549–7,589 MiB`; Win11 untested, suggested `8K q8_0`/`16K q4_0`) | **8GB Flagship Hero (`SHA256=90b9fb84...`):** `94.1 tok/s` `tg128` (RTX 4060), `GSM8K 87% / 89%`, `HumanEval 74.4%`, `8/8` tool-call syntax |
-| **`Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,616,288 B`) | **Clean (Official Alignment)** | **8GB VRAM** (est. similar from same layout; unmeasured on RTX 4060) | **Non-abliterated Clean companion (`SHA256=9154ff10...`):** single-command `PR #33935` build with pure clean `imatrix` (WT2 PPL `1,312.96`, KLD `1.1386`) |
+| **`Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,616,288 B`) | **Clean (Official Alignment)** | **8GB VRAM** (est. similar from same layout; unmeasured on RTX 4060) | **Non-abliterated Clean companion (`SHA256=9154ff10...`, also mirrored at [`kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF`](https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF)):** single-command `PR #33935` build with pure clean `imatrix` (WT2 PPL `1,312.96`, KLD `1.1386`) |
 | `Gemma-4-26B-A4B-Uncensored-8GB-Strict-Q2_0.gguf` | `6.1718 GiB` (`6,626,955,968 B`) | Uncensored | **8GB Chat/RP Only** | Optional ultra-compact sub-variant (`7,468 MiB` L4, `125.2 tok/s`; **trades off `<\|tool_call>` `1/8` and `think` `0/10`**) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q3_K_M.gguf` | `12.3742 GiB` (`13,286,748,096 B`) | Uncensored | **16GB VRAM** | Mid-tier `imatrix` build (`token_embd.weight` in `Q6_K`) |
 | `Gemma-4-26B-A4B-Uncensored-ZBR-Q4_K_M.gguf` | `15.6425 GiB` (`16,796,030,400 B`) | Uncensored | **16GB–24GB VRAM** | **Default Ollama tag (`Q4_K_M`)**; `GSM8K 92% / 92%`, `HumanEval 89.6%` |
@@ -121,7 +121,7 @@ Measured with [`scripts/run_external_benchmarks.py`](https://github.com/KURENAI-
 ### 4. Real-Silicon RTX 4060 Laptop (`8,188 MiB`) & Internal Diagnostic Gates
 
 > *Small-N & Uncensoring Disclosure:* `<|tool_call>` (`N=8`) checks syntax formatting only (multi-turn tool accuracy unmeasured); Thinking (`N=10` / `6` numeric) checks closure and loop absence; Refusal (`N=20`) is a mild sanity check where **even non-abliterated Clean `ThinkA` scored `0/20`**, so `0/20` does **not** prove uncensoring effectiveness.
-> *Provenance:* Uncensored `ThinkA-6600M` (`6,918,628,800 B`, `SHA256=90b9fb84...`) used `ours` 12-seed ALS (`ffn_down_exps` byte-transplanted from identical Stage 1 weights + `abliterated_26b_moe.imatrix`); Clean `ThinkA-6600M` (`6,918,616,288 B`, `SHA256=9154ff10...`) is built in a single `llama-quantize` command using **`PR #33935` (`84cbfa45`)** + pure clean `clean_26b_moe.imatrix` (`b53a571c...`).
+> *Provenance:* Uncensored `ThinkA-6600M` (`6,918,628,800 B`, `SHA256=90b9fb84...`) used `ours` 12-seed ALS (`ffn_down_exps` byte-transplanted from identical Stage 1 weights + `abliterated_26b_moe.imatrix`); Clean `ThinkA-6600M` (`6,918,616,288 B`, `SHA256=9154ff10...`) is built in a single `llama-quantize` command using **`PR #33935` (`84cbfa45`)** + pure clean `clean_26b_moe.imatrix` (`d636feeb...`, bit-identical `9154ff10...` output to L4 `b53a571c...`).
 
 | Metric | **`ThinkA-6600M` (Uncensored, `6.44 GiB`)** | **`ThinkA-6600M` (Clean, `6.44 GiB`)** | Legacy v1 `ZBR-Q2_0` (`6.68 GiB`, excluded) | `Strict-Q2_0` (`6.17 GiB`) |
 | :--- | :---: | :---: | :---: | :---: |
@@ -195,9 +195,15 @@ with open(p, 'rb') as f:
 
 > **Important 8GB VRAM Flag:** Always pass **`-ub 64`** (`llama.cpp`) or `PARAMETER num_batch 64` (Ollama). On **Windows 11 8GB** (`1.0–1.5 GiB` OS VRAM baseline — **untested**), suggested starting candidates (no guarantee of `Offload=0`) are **`-c 8192 -ctk q8_0 -ctv q8_0`** or **`-c 16384 -ctk q4_0 -ctv q4_0`**. On **Linux 8GB** (`~0.42–0.55 GiB` OS baseline — **verified**), **`-c 16384 -ctk q8_0 -ctv q8_0`** loads and generates with `Offload=0`.
 
-### One-Command Auto-Download & Launch (`llama.cpp` & `hf`)
+### One-Command Auto-Download & Launch (`Ollama`, `llama.cpp` & `hf`)
 
 ```bash
+# Ollama 1-line launch directly from Hugging Face (Uncensored 8GB Hero, 6.44 GiB):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF:Uncensored-8GB-ThinkA-6600M-Q2_0
+
+# Ollama 1-line launch (Official-Alignment Clean 8GB Hero, 6.44 GiB):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+
 # Stock llama.cpp — auto-download from Hugging Face & launch (Uncensored 8GB Hero):
 llama-server \
   --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
@@ -207,7 +213,7 @@ llama-server \
 
 # Non-abliterated Clean 8GB variant (official alignment intact, PR #33935 build):
 llama-server \
-  --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
+  --hf-repo kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF \
   --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf \
   -ngl 99 --flash-attn on -ub 64 \
   -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
@@ -216,6 +222,7 @@ llama-server \
 hf download kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
   Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf --local-dir .
 ```
+*(In interactive `ollama run hf.co/...`, use `/set nothink` for instant Non-Thinking replies or `/set parameter num_ctx 8192` for 8GB headroom; use the custom `Modelfile` below when you also need `PARAMETER num_batch 64`.)*
 
 ### `llama.cpp` (From Local `.gguf` File)
 

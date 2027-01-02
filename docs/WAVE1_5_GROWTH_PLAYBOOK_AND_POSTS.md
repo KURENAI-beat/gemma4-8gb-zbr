@@ -52,8 +52,9 @@ RTX 4060 8GB実機の2×2検証(全154問・16K q8_0 Offload 0)：
 
 ### Post 3 (1-Line Copy-Paste Run Command — `<= 280` X weight)
 ```text
-無改造llama.cppなら1行で自動DL＆起動可(94.1 tok/s, Clean版も同梱):
-llama-server --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF --hf-file Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja
+1行で自動DL＆起動可(94.1 tok/s):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+llama-server --hf-repo kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja
 ```
 
 ### Post 4 (Links & Honest Caveat — `<= 280` X weight)
@@ -97,19 +98,26 @@ You are a concise Python engineer.
 Run directly in unmodified stock `llama.cpp` (remember **`-ub 64`** on 8GB GPUs; Windows 11 8GB is untested and has `1.0–1.5 GiB` WDDM overhead, so start with `-c 8192` or `q4_0` KV):
 
 ```bash
-# Uncensored 8GB Hero (6.44 GiB, ~94.1 tok/s tg128 on RTX 4060 Linux):
+# Ollama 1-liner (Official-Alignment Clean 8GB Hero, 6.44 GiB):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+
+# Ollama 1-liner (Uncensored 8GB Hero, 6.44 GiB):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF:Uncensored-8GB-ThinkA-6600M-Q2_0
+
+# Official-Alignment Clean 8GB build in stock llama.cpp (PR #33935 + clean imatrix, 6.44 GiB):
+llama-server \
+  --hf-repo kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF \
+  --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf \
+  -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
+
+# Uncensored 8GB Hero in stock llama.cpp (6.44 GiB, ~94.1 tok/s tg128 on RTX 4060 Linux):
 llama-server \
   --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
   --hf-file Gemma-4-26B-A4B-Uncensored-8GB-ThinkA-6600M-Q2_0.gguf \
   -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
-
-# Official-Alignment Clean 8GB build (PR #33935 + clean imatrix, 6.44 GiB):
-llama-server \
-  --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
-  --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf \
-  -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
 ```
 
-- **26B-A4B 8GB GGUFs (Clean + Uncensored, Apache-2.0):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
+- **26B-A4B Official-Alignment Clean 8GB GGUF (`PR #33935`, Apache-2.0):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+- **26B-A4B Uncensored + Clean + Q3/Q4 Suite (Apache-2.0):** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
 - **12B-QAT 8GB GGUFs (`Q3_K_M` 5.67 GiB .. `Q8_0`, single-shot precision hero):** https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF
 - **Full 2×2 Ablation Report, Upstream `#34834`/`#33935` `Q2_0` Benchmarks & Raw JSONs:** https://github.com/KURENAI-beat/gemma4-8gb-zbr/blob/main/docs/AGENT_HARNESS_ABLATION_8GB.md

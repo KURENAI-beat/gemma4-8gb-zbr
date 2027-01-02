@@ -144,9 +144,15 @@ with open(p, 'rb') as f:
 
 > **Important 8GB VRAM Tip:** Always pass **`-ub 64`**. On **Windows 11 8GB (untested)**, suggested starting candidates (no guarantee of `Offload=0`) are `-c 8192 -ctk q8_0 -ctv q8_0` or `-c 16384 -ctk q4_0 -ctv q4_0`. On **Linux 8GB (verified)**, `-c 16384 -ctk q8_0 -ctv q8_0` fits with `Offload=0`.
 
-### One-Command Auto-Download & Launch (`llama.cpp` & `hf`)
+### One-Command Auto-Download & Launch (`Ollama`, `llama.cpp` & `hf`)
 
 ```bash
+# Ollama 1-line launch directly from Hugging Face (8GB Precision Hero, 6.47 GiB Q4_K_M):
+ollama run hf.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF:Q4_K_M
+
+# Ollama 1-line launch (6GB VRAM / High-headroom Windows 8GB option, 5.67 GiB Q3_K_M):
+ollama run hf.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF:Q3_K_M
+
 # Stock llama.cpp — auto-download 8GB Q4_K_M Hero & launch:
 llama-server \
   --hf-repo kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF \
@@ -161,6 +167,7 @@ llama-server \
   --hf-file Gemma-4-12B-QAT-Uncensored-ZBR-Q3_K_M.gguf \
   -ngl 99 --flash-attn on -ub 64 -c 8192 -ctk q8_0 -ctv q8_0 --jinja
 ```
+*(In interactive `ollama run hf.co/...`, use `/set nothink` for fast Non-Thinking replies or `/set parameter num_ctx 8192` for 8GB headroom; use the custom `Modelfile` below when you also need `PARAMETER num_batch 64`.)*
 
 ### `llama.cpp` (From Local `.gguf` File)
 

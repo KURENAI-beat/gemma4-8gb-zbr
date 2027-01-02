@@ -49,7 +49,8 @@ Pipeline, 4-way `Q2_0` encoder benchmarks & raw JSON logs: [`KURENAI-beat/gemma4
 `Gemma-4-26B-A4B`'s `ffn_down_exps` (`7.61B` weights, ~30% of parameters) has `ne[0] = 704`, which is not divisible by `QK_K = 256` and normally forces `llama-quantize` to fall back to `4.50 bpw` `Q4_0`/`IQ4_NL` (`+1.99 GiB` bloat).
 
 1. **Zero-Padding `GGML_TYPE_Q2_0` (`QK2_0 = 64`, `704 = 64 × 11`) via `PR #33935`:** Maps `ffn_down_exps` cleanly to standard `Q2_0` with `imatrix`-weighted encoding, cutting WikiText-2 Mean KLD by **`-38.2%`** (`1.8416 -> 1.1386`) and Full PPL by **`-28.4%`** (`1,832.52 -> 1,312.96`) vs stock `master` (`d = amax`).
-2. **Always-Active Layer Protection (`ThinkA-6600M`):** Pins always-active `attn_(q|k|v|output)` to `Q4_K`, shared `ffn_(gate|up|down)` to `IQ4_NL`, and tied `token_embd.weight` to `Q4_K`, preserving `10/10` Thinking-ON closure inside **`6.4435 GiB`**.
+2. **Always-Active Layer Protection (`ThinkA-6600M`):** Pins always-active `attn_(q|k|v|output)` to `Q4_K`, shared `ffn_(gate|up|down)` to `IQ4_NL`, and tied `token_embd.weight` to `IQ4_XS`, preserving `10/10` Thinking-ON closure inside **`6.4435 GiB`**.
+3. **8GB Coding-Agent Recipe (`91.6%` on Unseen `HumanEvalFix N=154`):** On RTX 4060 8GB Linux, pairing `ThinkA-6600M` (measured on the identical-layout sibling) with a 56-word 4-step system prompt + `llama-server` HTTP 500 `tools=None` recovery achieved **`141/154` (`91.6%`, `p50 7.14 s`)**, running `40.4%` faster than default and `3.12×` faster than 2-pass retry ([ablation & prompt](https://github.com/KURENAI-beat/gemma4-8gb-zbr/blob/main/docs/AGENT_HARNESS_ABLATION_8GB.md)).
 
 ---
 
@@ -58,7 +59,7 @@ Pipeline, 4-way `Q2_0` encoder benchmarks & raw JSON logs: [`KURENAI-beat/gemma4
 | File | Exact Size | SHA-256 | Notes |
 | :--- | :---: | :--- | :--- |
 | **`Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf`** | **`6.4435 GiB`** (`6,918,616,288 B`) | `9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05` | Single-command `PR #33935` (`84cbfa45`) build + `clean_26b_moe.imatrix`; official alignment intact |
-| `clean_26b_moe.imatrix` | `~109 MB` | `b53a571c...` | Pure non-abliterated `imatrix` (`295` tensors) used to quantize this artifact |
+| `clean_26b_moe.imatrix` | `108.6 MiB` (`113,889,536 B`) | `d636feeb5e6374a4a1c9bb1bcde709a04727f87dd6eb9e894cc36f83f3b48774` | Pure non-abliterated `imatrix` (`295` tensors) used to quantize this artifact |
 
 ---
 
@@ -80,6 +81,10 @@ Evaluated identically with unmodified `llama-perplexity` (`e5a20b0c`, `-c 512`, 
 > **Important 8GB VRAM Flag:** Always pass **`-ub 64`** (`llama.cpp`) or `PARAMETER num_batch 64` (Ollama) to avoid the stock `-ub 512` (~533 MiB) compute-buffer spike.
 
 ```bash
+# 1-line launch in Ollama (no Modelfile needed; inside chat run `/set nothink` for instant replies
+# or `/set parameter num_ctx 8192` on 8GB GPUs; use a Modelfile with `PARAMETER num_batch 64` for tight VRAM):
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+
 # 1-command auto-download & launch in stock llama.cpp (Fast Non-Thinking mode):
 llama-server \
   --hf-repo kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF \

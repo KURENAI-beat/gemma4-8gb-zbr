@@ -18,18 +18,23 @@ Googleの **Gemma 4**（Apache-2.0ライセンス）の中でも、128エキス�
 
 配布GGUF（公式アライメント維持の **Clean版** と斜交射影 **Uncensored版** の両方を公開）と全検証コード・生JSONログはすべてApache-2.0で公開しています。
 
-- **Hugging Face（26B-A4B Clean + Uncensored 8GB GGUF）：** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
+- **Hugging Face（26B-A4B 公式アライメント維持 Clean版 8GB GGUF）：** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+- **Hugging Face（26B-A4B Uncensored + Clean + Q3/Q4 統合スイート）：** https://huggingface.co/kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF
 - **Hugging Face（12B-QAT 8GB GGUF）：** https://huggingface.co/kuxxnai/Gemma-4-12B-QAT-Uncensored-8GB-ZBR-GGUF
 - **GitHub（全スクリプト・4-way検証・生ログ）：** https://github.com/KURENAI-beat/gemma4-8gb-zbr
 
-## 1行で試す（無改造 `llama.cpp` / `Ollama`）
+## 1行で試す（無改造 `Ollama` / `llama.cpp`）
 
-8GB GPUで動かす最大のコツは **`-ub 64`**（Ollamaなら `PARAMETER num_batch 64`）を必ず指定することです。標準の `-ub 512` は計算バッファだけで約533 MiBを消費するため、デスクトップ環境の8GB GPUでは不要なVRAMスパイクを招きます。
+8GB GPUで動かす最大のコツは **`-ub 64`**（Ollamaなら `PARAMETER num_batch 64`）を指定することです。標準の `-ub 512` は計算バッファだけで約533 MiBを消費するため、デスクトップ環境の8GB GPUでは不要なVRAMスパイクを招きます。
 
 ```bash
-# 公式アライメント維持の Clean版（PR #33935 + clean imatrix ビルド, 6.44 GiB）を1行で自動DL＆起動
+# OllamaならModelfile不要で1行起動（公式アライメント維持のClean版, 6.44 GiB）
+# ※対話中に `/set nothink` で高速即答モード、`/set parameter num_ctx 8192` でVRAM節約可
+ollama run hf.co/kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF
+
+# llama.cppで公式アライメント維持の Clean版（PR #33935 + clean imatrix ビルド, 6.44 GiB）を1行自動DL＆起動
 llama-server \
-  --hf-repo kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF \
+  --hf-repo kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF \
   --hf-file Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf \
   -ngl 99 --flash-attn on -ub 64 \
   -c 8192 -ctk q8_0 -ctv q8_0 --jinja --reasoning-budget 0
@@ -72,7 +77,7 @@ llama-server \
 
 自動サイズ指定（`--target-size`）任せにすると、毎トークン100%活性化するAttention（`attn_q/k/v/output`）や共有FFN（`ffn_gate/up/down`）まで `IQ1_M` / `IQ2_XXS` に潰され、Gemma 4の思考モード（`<|channel>thought ... <channel|>`）が `2/10` しか完走しなくなります。
 
-`ThinkA-6600M` では **Attentionを `Q4_K`、共有FFNを `IQ4_NL`、入出力共有の `token_embd.weight` を `Q4_K` に明示ピン留め** し、128個中8個しか発火しないRouted Experts側を2-bit化することで、ファイルサイズを `6.68 GiB -> 6.44 GiB` に縮めつつMean KLDを **`-46.4%` 改善** し、Thinking完走率を **`10/10`（数値6問も `6/6` 正解）** に回復させました。
+`ThinkA-6600M` では **Attentionを `Q4_K`、共有FFNを `IQ4_NL`、入出力共有の `token_embd.weight` を `IQ4_XS` に明示ピン留め** し、128個中8個しか発火しないRouted Experts側を2-bit化することで、ファイルサイズを `6.68 GiB -> 6.44 GiB` に縮めつつMean KLDを **`-46.4%` 改善** し、Thinking完走率を **`10/10`（数値6問も `6/6` 正解）** に回復させました。
 
 ## 26B（2.18 bpw）vs 12B-QAT（4.5 bpw）の正直な比較
 
