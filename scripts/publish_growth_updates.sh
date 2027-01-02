@@ -97,7 +97,7 @@ fi
 
 echo "[2/2] Syncing updated Apache-2.0 Model Cards & LICENSE to Hugging Face..."
 python3 - "${REPO_ROOT}" "${MODE}" << 'PY'
-import base64, json, os, subprocess, sys, tempfile, urllib.request
+import base64, json, os, subprocess, sys, tempfile, urllib.error, urllib.request
 from pathlib import Path
 
 root = Path(sys.argv[1])
@@ -191,11 +191,30 @@ for repo_id, card_path in pairs:
     print(f"  Synced README.md + LICENSE -> {commit_url}")
 
 if mode == "spinout-clean":
-    from huggingface_hub import HfApi, hf_hub_download
-    api = HfApi(token=token)
     clean_repo = "kuxxnai/Gemma-4-26B-A4B-8GB-ThinkA-GGUF"
     src_repo = "kuxxnai/Gemma-4-26B-A4B-Uncensored-8GB-ZBR-GGUF"
-    api.create_repo(repo_id=clean_repo, repo_type="model", private=False, exist_ok=True)
+    collection_slug = "kuxxnai/gemma-4-8gb-vram-gguf-suite-26b-a4b-and-12b-qat-6b364255679adafff2575de9"
+    headers_json = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+        "User-Agent": "gemma4-8gb-zbr-sync/1.0",
+    }
+
+    # 1) Create public repo via stdlib HTTP API (409 = already exists)
+    create_req = urllib.request.Request(
+        "https://huggingface.co/api/repos/create",
+        data=json.dumps({"name": clean_repo.split("/", 1)[1], "type": "model", "private": False}).encode("utf-8"),
+        method="POST",
+        headers=headers_json,
+    )
+    try:
+        with urllib.request.urlopen(create_req, timeout=30):
+            pass
+    except urllib.error.HTTPError as e:
+        if e.code != 409:
+            raise
+
+    # 2) Sync Clean README.md + Apache-2.0 LICENSE
     stdlib_hf_commit(
         repo_id=clean_repo,
         files={
@@ -204,16 +223,88 @@ if mode == "spinout-clean":
         },
         summary="docs: initialize Official-Alignment Clean 8GB Gemma-4-26B-A4B Model Card & Apache-2.0 LICENSE",
     )
-    with tempfile.TemporaryDirectory() as tmpd:
-        for fname in ["clean_26b_moe.imatrix", "Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf"]:
-            print(f"  Mirroring {fname} into {clean_repo}...")
-            local_f = hf_hub_download(repo_id=src_repo, filename=fname, local_dir=tmpd, token=token)
-            api.upload_file(
-                path_or_fileobj=local_f,
-                path_in_repo=fname,
-                repo_id=clean_repo,
-                repo_type="model",
-                commit_message=f"feat: add official-alignment Clean {fname} (PR #33935)",
-            )
+
+    # 3) Zero-download LFS pointer mirror via Git-LFS Batch API (falls back to huggingface_hub if upload actions required)
+    lfs_assets = [
+        ("clean_26b_moe.imatrix", "d636feeb5e6374a4a1c9bb1bcde709a04727f87dd6eb9e894cc36f83f3b48774", 113889536),
+        ("Gemma-4-26B-A4B-8GB-ThinkA-6600M-Q2_0.gguf", "9154ff106b5af80b5fd2e03c2fd0f93bed0c0313e7d85deb35a2f5383c64bc05", 6918616288),
+    ]
+    lfs_req = urllib.request.Request(
+        f"https://huggingface.co/{clean_repo}.git/info/lfs/objects/batch",
+        data=json.dumps({
+            "operation": "upload",
+            "transfers": ["basic", "multipart"],
+            "hash_algo": "sha256",
+            "objects": [{"oid": oid, "size": sz} for _, oid, sz in lfs_assets],
+        }).encode("utf-8"),
+        method="POST",
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Accept": "application/vnd.git-lfs+json",
+            "Content-Type": "application/vnd.git-lfs+json",
+            "User-Agent": "gemma4-8gb-zbr-sync/1.0",
+        },
+    )
+    need_upload = False
+    try:
+        with urllib.request.urlopen(lfs_req, timeout=30) as resp:
+            batch_res = json.loads(resp.read().decode("utf-8"))
+        for obj in batch_res.get("objects", []):
+            if obj.get("actions") or obj.get("error"):
+                need_upload = True
+    except Exception:
+        need_upload = True
+
+    if not need_upload:
+        ndjson_lines = [json.dumps({"key": "header", "value": {"summary": "feat: mirror official-alignment Clean ThinkA-6600M-Q2_0 & imatrix (PR #33935)"}})]
+        for fname, oid, sz in lfs_assets:
+            ndjson_lines.append(json.dumps({
+                "key": "lfsFile",
+                "value": {"path": fname, "algo": "sha256", "oid": oid, "size": sz},
+            }))
+        commit_req = urllib.request.Request(
+            f"https://huggingface.co/api/models/{clean_repo}/commit/main",
+            data=("\n".join(ndjson_lines) + "\n").encode("utf-8"),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/x-ndjson",
+                "User-Agent": "gemma4-8gb-zbr-sync/1.0",
+            },
+        )
+        with urllib.request.urlopen(commit_req, timeout=60) as resp:
+            c_res = json.loads(resp.read().decode("utf-8"))
+        print(f"  Zero-copy LFS mirror committed -> {c_res.get('commitUrl', clean_repo)}")
+    else:
+        from huggingface_hub import HfApi, hf_hub_download
+        api = HfApi(token=token)
+        with tempfile.TemporaryDirectory() as tmpd:
+            for fname, _, _ in lfs_assets:
+                print(f"  Mirroring {fname} into {clean_repo}...")
+                local_f = hf_hub_download(repo_id=src_repo, filename=fname, local_dir=tmpd, token=token)
+                api.upload_file(
+                    path_or_fileobj=local_f,
+                    path_in_repo=fname,
+                    repo_id=clean_repo,
+                    repo_type="model",
+                    commit_message=f"feat: add official-alignment Clean {fname} (PR #33935)",
+                )
+
+    # 4) Best-effort add Clean repo to the public HF Collection
+    coll_req = urllib.request.Request(
+        f"https://huggingface.co/api/collections/{collection_slug}/items",
+        data=json.dumps({"item": {"type": "model", "id": clean_repo}}).encode("utf-8"),
+        method="POST",
+        headers=headers_json,
+    )
+    try:
+        with urllib.request.urlopen(coll_req, timeout=30):
+            print(f"  Added {clean_repo} to HF Collection -> https://huggingface.co/collections/{collection_slug}")
+    except urllib.error.HTTPError as e:
+        if e.code == 409:
+            print(f"  {clean_repo} is already in HF Collection.")
+        else:
+            print(f"  [NOTE] Collection auto-add skipped (HTTP {e.code}); add {clean_repo} in HF Collection Web UI if token lacked collections scope.")
+
     print(f"  Clean spin-out live -> https://huggingface.co/{clean_repo}")
 PY
